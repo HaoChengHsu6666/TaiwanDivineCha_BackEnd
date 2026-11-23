@@ -25,7 +25,8 @@ Runtime dependencies that must be running locally:
 - Gmail SMTP: `spring.mail.test-connection=true`, so startup fails if SMTP is unreachable or the credentials are wrong. The email sender address is `spring.mail.username`.
 
 **Tests** (JUnit 5, `spring-boot-starter-test`, H2 test-scoped). `src/test/resources/application.properties` **replaces** the main properties file on the test classpath, so any new property the app needs at startup must be added there too. It defines H2 (`MODE=MySQL`), a dummy `jwt.secret`, `app.frontend.*`, and mail with `test-connection=false`. Redis is configured but never contacted unless a test exercises captcha logic.
-- `SecurityConfigTest`: `@SpringBootTest` + MockMvc with all services `@MockBean`'d. It asserts each route rule and CORS. Unauthenticated or under-privileged requests get **403**, not 401, because no entry point is configured. Update this test whenever you change `SecurityConfig`.
+- `SecurityConfigTest`: `@SpringBootTest` + MockMvc with all services `@MockBean`'d. It asserts each route rule and CORS. Unauthenticated requests get **401** (`HttpStatusEntryPoint`); authenticated but under-privileged requests get **403**. Update this test whenever you change `SecurityConfig`.
+- `security/AuthFlowTest`: real users in H2 and the real filter chain (only captcha validation is mocked). It covers login status codes and messages, and expired/malformed/orphaned JWTs on protected, public and login endpoints, plus `validate-token`. Protected-endpoint checks use `GET /api/cart`, which creates a cart row, so delete carts before users in cleanup.
 - `UserTest`: role → authority mapping. `TaiwanDivineChaApplicationTests`: context load.
 
 ## Architecture
@@ -35,7 +36,7 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 **Auth flow (stateless JWT):**
 - `config/ApplicationConfig` defines the `UserDetailsService` (looks up by **email**), BCrypt encoder, and `DaoAuthenticationProvider`.
 - `model/User` implements `UserDetails` directly. `getUsername()` returns the email, and `isEnabled()` returns `isEmailVerified`, so unverified users can't authenticate. `getAuthorities()` returns `ROLE_<role>` from the `role` column (`constant/Role`: `USER` default, `ADMIN`). Admins are promoted manually: `UPDATE users SET role='ADMIN' WHERE email=...`. Roles are read from the DB on every request (the filter reloads the user), not from the JWT.
-- `security/JwtAuthenticationFilter` reads `Authorization: Bearer <token>`, validates it via `security/JwtUtil` (secret/expiry from `jwt.secret`, `jwt.expiration.ms`), and sets the SecurityContext. It skips `/api/auth/validate-token`.
+- `security/JwtAuthenticationFilter` reads `Authorization: Bearer <token>`, validates it via `security/JwtUtil` (secret/expiry from `jwt.secret`, `jwt.expiration.ms`), and sets the SecurityContext. An expired, malformed or badly signed token, or one for a deleted or unverified user, is **ignored** rather than thrown: the request continues unauthenticated, so public endpoints still work and protected ones return 401.
 - Controllers get the current user via `@AuthenticationPrincipal User user`.
 - `config/SecurityConfig` holds the route rules and the **only** CORS config. Don't add `@CrossOrigin` to controllers.
   - Public: `/api/auth/` `login`, `register`, `validate-token`, `captcha`, `check-email`, `forgot-password`, `reset-password` and `validate-reset-token`, plus `/api/contactUs`, `/error`, and **GET only** on `/api/products/**` and `/api/categories/**`.
@@ -46,7 +47,8 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
   - It emails a link to `${app.frontend.resetPasswordUrl}<token>`, the same frontend `reset-password/:token` page used for forgot-password.
   - `POST /reset-password` accepts **either** token type. With a verification token it sets the password and marks the email verified. With a reset token (10 min) it only changes the password.
   - `GET /validate-reset-token` only recognizes reset tokens.
-- `POST /validate-token` always returns `{isValid: true}`, and the JWT filter skips this path, so it does not actually validate anything.
+- `POST /validate-token` is public and returns `{isValid: <principal != null>}`, so it reflects whether the request's JWT is valid.
+- **Login errors** (`AuthController.login`): wrong captcha → 401; wrong password or unknown email → 401 with one shared message; unverified email (`DisabledException`) → 403. Bodies are `{message}` in Chinese. Catch Spring's `org.springframework.security.authentication` exceptions here: the project's own `exception/BadCredentialsException` is unrelated to them (that mismatch once turned every wrong password into a 500).
 - Login requires a captcha. `GET /api/auth/captcha` generates it and stores it in Redis, and login verifies it.
 - First login requires a profile. `User.isProfileCompleted` gates whether the frontend forces name entry.
 

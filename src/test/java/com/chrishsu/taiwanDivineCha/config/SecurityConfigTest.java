@@ -24,7 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * 驗證 SecurityConfig 的路由權限與 CORS 設定。
  * Service 層全部 mock，因此只測「是否通過 Spring Security」，不測業務邏輯。
- * 未認證或權限不足時，本專案 (無 httpBasic/formLogin) 回傳 403。
+ * 未登入 → 401 (HttpStatusEntryPoint)；已登入但權限不足 → 403。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -69,9 +69,9 @@ class SecurityConfigTest {
 
     @Test
     void productMutationsRejectAnonymous() throws Exception {
-        mockMvc.perform(json(post("/api/products"), PRODUCT_JSON)).andExpect(status().isForbidden());
-        mockMvc.perform(json(put("/api/products/test-tea"), PRODUCT_JSON)).andExpect(status().isForbidden());
-        mockMvc.perform(delete("/api/products/test-tea")).andExpect(status().isForbidden());
+        mockMvc.perform(json(post("/api/products"), PRODUCT_JSON)).andExpect(status().isUnauthorized());
+        mockMvc.perform(json(put("/api/products/test-tea"), PRODUCT_JSON)).andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/products/test-tea")).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -110,9 +110,9 @@ class SecurityConfigTest {
 
     @Test
     void protectedEndpointsRejectAnonymous() throws Exception {
-        mockMvc.perform(get("/api/auth/profile")).andExpect(status().isForbidden());
-        mockMvc.perform(json(post("/api/cart/items"), "{}")).andExpect(status().isForbidden());
-        mockMvc.perform(json(post("/api/orders"), "{}")).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/auth/profile")).andExpect(status().isUnauthorized());
+        mockMvc.perform(json(post("/api/cart/items"), "{}")).andExpect(status().isUnauthorized());
+        mockMvc.perform(json(post("/api/orders"), "{}")).andExpect(status().isUnauthorized());
     }
 
     // --- CORS origin comes from app.frontend.url ---

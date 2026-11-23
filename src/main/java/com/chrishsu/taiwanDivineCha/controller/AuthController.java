@@ -6,7 +6,6 @@ import com.chrishsu.taiwanDivineCha.dto.auth.LoginRequest;
 
 import com.chrishsu.taiwanDivineCha.exception.InvalidTokenException; // 自定義異常
 import com.chrishsu.taiwanDivineCha.exception.UserAlreadyExistsException; // 自定義異常
-import com.chrishsu.taiwanDivineCha.exception.BadCredentialsException; // 自定義異常
 
 import com.chrishsu.taiwanDivineCha.model.User;
 import com.chrishsu.taiwanDivineCha.security.JwtUtil;
@@ -20,10 +19,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 
@@ -36,13 +37,11 @@ public class AuthController {
 
   private final AuthService authService;
   private final AuthenticationManager authenticationManager;
-  private final UserDetailsService userDetailsService;
   private final JwtUtil jwtUtil;
 
-  public AuthController(AuthService authService, AuthenticationManager authenticationManager, UserDetailsService userDetailsService, JwtUtil jwtUtil) {
+  public AuthController(AuthService authService, AuthenticationManager authenticationManager, JwtUtil jwtUtil) {
     this.authService = authService;
     this.authenticationManager = authenticationManager;
-    this.userDetailsService = userDetailsService;
     this.jwtUtil = jwtUtil;
   }
 
@@ -83,46 +82,41 @@ public class AuthController {
    * @return 登入響應 (AuthenticationResponse，包含 JWT Token)
    */
   @PostMapping("/login")
-  public ResponseEntity<AuthenticationResponse> loginUser(@Valid @RequestBody LoginRequest loginRequest,
-                                                 HttpServletRequest request) { // 引入 HttpServletRequest
-    try {
-      // --- Start of Captcha Validation Logic (Preserved) ---
-      String captchaId = null;
-      if (request.getCookies() != null) {
-        for (Cookie cookie : request.getCookies()) {
-          if ("captchaId".equals(cookie.getName())) {
-            captchaId = cookie.getValue();
-            break;
-          }
+  public ResponseEntity<?> loginUser(@Valid @RequestBody LoginRequest loginRequest,
+                                     HttpServletRequest request) {
+    // --- 驗證碼 (captchaId 由 GET /captcha 以 HttpOnly Cookie 下發) ---
+    String captchaId = null;
+    if (request.getCookies() != null) {
+      for (Cookie cookie : request.getCookies()) {
+        if ("captchaId".equals(cookie.getName())) {
+          captchaId = cookie.getValue();
+          break;
         }
       }
-      if (captchaId == null || !authService.validateCaptcha(captchaId, loginRequest.getCaptcha())) {
-          throw new BadCredentialsException("Invalid captcha.");
-      }
-      // --- End of Captcha Validation Logic ---
-
-      // --- Start of JWT Authentication Logic (New) ---
-      authenticationManager.authenticate(
-              new UsernamePasswordAuthenticationToken(
-                      loginRequest.getEmail(),
-                      loginRequest.getPassword()
-              )
-      );
-
-      final UserDetails userDetails = userDetailsService.loadUserByUsername(loginRequest.getEmail());
-      final String jwt = jwtUtil.generateToken(userDetails);
-
-      return ResponseEntity.ok(new AuthenticationResponse(jwt));
-      // --- End of JWT Authentication Logic ---
-
-    } catch (BadCredentialsException e) {
-      System.err.println("Login failed: " + e.getMessage());
-      // For security, return a generic error message.
-      return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new AuthenticationResponse("Invalid email, password, or captcha."));
-    } catch (Exception e) {
-        System.err.println("An unexpected error occurred during login: " + e.getMessage());
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(new AuthenticationResponse("An unexpected error occurred."));
     }
+    if (captchaId == null || !authService.validateCaptcha(captchaId, loginRequest.getCaptcha())) {
+      return errorResponse(HttpStatus.UNAUTHORIZED, "驗證碼錯誤或已過期，請重新輸入。");
+    }
+
+    // --- 帳密驗證：Spring Security 拋出的是 org.springframework.security.authentication 下的例外 ---
+    final Authentication authentication;
+    try {
+      authentication = authenticationManager.authenticate(
+              new UsernamePasswordAuthenticationToken(loginRequest.getEmail(), loginRequest.getPassword()));
+    } catch (DisabledException e) {
+      // User.isEnabled() == isEmailVerified
+      return errorResponse(HttpStatus.FORBIDDEN, "此帳號尚未完成 Email 驗證，請至信箱點擊驗證連結並設定密碼。");
+    } catch (AuthenticationException e) {
+      // 帳號不存在、密碼錯誤 (含尚未設定密碼) 統一訊息，避免洩露帳號是否存在
+      return errorResponse(HttpStatus.UNAUTHORIZED, "電子郵件或密碼錯誤。");
+    }
+
+    final UserDetails userDetails = (UserDetails) authentication.getPrincipal();
+    return ResponseEntity.ok(new AuthenticationResponse(jwtUtil.generateToken(userDetails)));
+  }
+
+  private static ResponseEntity<Map<String, String>> errorResponse(HttpStatus status, String message) {
+    return ResponseEntity.status(status).body(Map.of("message", message));
   }
 
   /**
@@ -265,11 +259,14 @@ public class AuthController {
     return ResponseEntity.ok(response);
   }
 
+  /**
+   * 檢查目前請求帶的 JWT 是否有效。
+   * 此路徑為公開 (permitAll)，JwtAuthenticationFilter 照常解析 token：
+   * 有效 → principal 為 User；未帶、過期或無效 → principal 為 null。
+   */
   @PostMapping("/validate-token")
-  public ResponseEntity<Map<String, Boolean>> validateToken() {
-    Map<String, Boolean> response = new HashMap<>();
-    response.put("isValid", true);
-    return ResponseEntity.ok(response);
+  public ResponseEntity<Map<String, Boolean>> validateToken(@AuthenticationPrincipal User user) {
+    return ResponseEntity.ok(Map.of("isValid", user != null));
   }
 
   /**
