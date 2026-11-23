@@ -1,8 +1,11 @@
 package com.chrishsu.taiwanDivineCha.config;
 
+import com.chrishsu.taiwanDivineCha.constant.Role;
 import com.chrishsu.taiwanDivineCha.security.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.HttpMethod;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -25,6 +28,10 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthFilter;
     private final AuthenticationProvider authenticationProvider;
 
+    // 允許跨域的前端來源 (application.properties: app.frontend.url ← FRONTEND_URL)
+    @Value("${app.frontend.url}")
+    private String frontendUrl;
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
@@ -37,10 +44,16 @@ public class SecurityConfig {
                                 "/api/auth/register",
                                 "/api/auth/validate-token",
                                 "/api/auth/captcha",
-                                "/api/products/**",
-                                "/api/categories/**",
+                                "/api/auth/check-email",
+                                "/api/auth/forgot-password",
+                                "/api/auth/reset-password",       // 同時用於忘記密碼與註冊後的 Email 驗證 + 設定密碼
+                                "/api/auth/validate-reset-token",
+                                "/api/contactUs",
                                 "/error"
                         ).permitAll()
+                        // --- 商品/分類：僅 GET 公開，新增/修改/刪除需 ADMIN ---
+                        .requestMatchers(HttpMethod.GET, "/api/products/**", "/api/categories/**").permitAll()
+                        .requestMatchers("/api/products/**", "/api/categories/**").hasRole(Role.ADMIN.name())
                         // --- 其他所有請求都需要認證 ---
                         .anyRequest().authenticated()
                 )
@@ -54,7 +67,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(Collections.singletonList("http://localhost:4200"));
+        configuration.setAllowedOrigins(Collections.singletonList(frontendUrl));
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "X-Requested-With", "Accept"));
         configuration.setAllowCredentials(true);

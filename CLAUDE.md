@@ -1,0 +1,61 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+Spring Boot 3.2.5 / Java 17 REST backend for the Taiwan Divine Cha tea e-commerce site. The frontend is a separate Angular app whose origin comes from `FRONTEND_URL` (default `http://localhost:4200`; property `app.frontend.url`), used for CORS in `SecurityConfig` and for email links. Code comments are mostly Traditional Chinese.
+
+## Commands
+
+There is no Maven wrapper; use a system `mvn`.
+
+```bash
+mvn spring-boot:run          # run the app (port 8080)
+mvn clean package            # build the jar
+mvn test                     # run all tests
+mvn test -Dtest=ClassName#methodName   # run one test
+```
+
+**Configuration / secrets:** `application.properties` holds no secrets, only `${ENV_VAR}` placeholders. It also imports `./.env` (`spring.config.import=optional:file:.env[.properties]`), so for local runs copy `.env.example` → `.env` (git-ignored) in the backend root. Real environment variables override `.env`. Required, with no default: `DB_PASSWORD`, `GMAIL_USERNAME`, `GMAIL_APP_PASSWORD`, `JWT_SECRET`. `JWT_SECRET` must be **Base64** and at least 256 bits, because `JwtUtil` Base64-decodes it (`openssl rand -base64 64`). The optional ones and their defaults are listed in `.env.example`. Never put real values back into `application.properties`.
+
+Runtime dependencies that must be running locally:
+- MySQL (`DB_HOST`:`DB_PORT`, default `localhost:3306`), database `taiwan_divine_cha`
+- Redis (default `localhost:6379`; stores login captchas under `captcha:<id>` keys)
+- Gmail SMTP: `spring.mail.test-connection=true`, so startup fails if SMTP is unreachable or the credentials are wrong. The email sender address is `spring.mail.username`.
+
+**Tests** (JUnit 5, `spring-boot-starter-test`, H2 test-scoped). `src/test/resources/application.properties` **replaces** the main properties file on the test classpath, so any new property the app needs at startup must be added there too. It defines H2 (`MODE=MySQL`), a dummy `jwt.secret`, `app.frontend.*`, and mail with `test-connection=false`. Redis is configured but never contacted unless a test exercises captcha logic.
+- `SecurityConfigTest`: `@SpringBootTest` + MockMvc with all services `@MockBean`'d. It asserts each route rule and CORS. Unauthenticated or under-privileged requests get **403**, not 401, because no entry point is configured. Update this test whenever you change `SecurityConfig`.
+- `UserTest`: role → authority mapping. `TaiwanDivineChaApplicationTests`: context load.
+
+## Architecture
+
+Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: `controller` → `service` (interfaces) → `service/impl` → `repository` (Spring Data JPA) → `model` (JPA entities). DTOs in `dto/`, with Lombok used throughout.
+
+**Auth flow (stateless JWT):**
+- `config/ApplicationConfig` defines the `UserDetailsService` (looks up by **email**), BCrypt encoder, and `DaoAuthenticationProvider`.
+- `model/User` implements `UserDetails` directly. `getUsername()` returns the email, and `isEnabled()` returns `isEmailVerified`, so unverified users can't authenticate. `getAuthorities()` returns `ROLE_<role>` from the `role` column (`constant/Role`: `USER` default, `ADMIN`). Admins are promoted manually: `UPDATE users SET role='ADMIN' WHERE email=...`. Roles are read from the DB on every request (the filter reloads the user), not from the JWT.
+- `security/JwtAuthenticationFilter` reads `Authorization: Bearer <token>`, validates it via `security/JwtUtil` (secret/expiry from `jwt.secret`, `jwt.expiration.ms`), and sets the SecurityContext. It skips `/api/auth/validate-token`.
+- Controllers get the current user via `@AuthenticationPrincipal User user`.
+- `config/SecurityConfig` holds the route rules and the **only** CORS config. Don't add `@CrossOrigin` to controllers.
+  - Public: `/api/auth/` `login`, `register`, `validate-token`, `captcha`, `check-email`, `forgot-password`, `reset-password` and `validate-reset-token`, plus `/api/contactUs`, `/error`, and **GET only** on `/api/products/**` and `/api/categories/**`.
+  - Product/category POST/PUT/DELETE require `ROLE_ADMIN`.
+  - **Everything else requires a JWT**, so a new public endpoint must be added to this list.
+- **Registration / email verification:** there is no `verify-email` endpoint, by design.
+  - `POST /register` creates an unverified user with no password and stores an `emailVerificationToken` (24h).
+  - It emails a link to `${app.frontend.resetPasswordUrl}<token>`, the same frontend `reset-password/:token` page used for forgot-password.
+  - `POST /reset-password` accepts **either** token type. With a verification token it sets the password and marks the email verified. With a reset token (10 min) it only changes the password.
+  - `GET /validate-reset-token` only recognizes reset tokens.
+- `POST /validate-token` always returns `{isValid: true}`, and the JWT filter skips this path, so it does not actually validate anything.
+- Login requires a captcha. `GET /api/auth/captcha` generates it and stores it in Redis, and login verifies it.
+- First login requires a profile. `User.isProfileCompleted` gates whether the frontend forces name entry.
+
+**Cart pricing by weight:** `Product.price` is the price for one 斤 (600g). Cart items are keyed by `(cart, product, weight)`. `CartServiceImpl` scales price by weight: 300 → ×0.5 (半斤), 150 → ×0.25 (四兩), otherwise ×1. Keep this in sync if weights change.
+
+**Products:** the primary key is a string slug (e.g. `sanxia-biluochun`), not a generated id. `detailImages` and `features` are `List<String>` persisted as JSON text via `converter/StringListConverter`. `category` is the `constant/ProductCategory` enum stored as a string.
+
+**Orders:** `OrderController` is a stub that only logs the request. There is no order entity/service yet, though `resources/sql/order*.sql` define the intended tables.
+
+**Schema:** `spring.jpa.hibernate.ddl-auto=update`, so Hibernate evolves the schema from the entities. The SQL files in `src/main/resources/sql/` (and the older `src/main/java/.../sql/`) are reference DDL and are not executed automatically. Timestamps are set via `@PrePersist`/`@PreUpdate` (JPA auditing is not enabled), and the timezone is Asia/Taipei (GMT+8).
+
+**Error handling:** there is no global `@ControllerAdvice`. Only `AuthController` has a local `@ExceptionHandler` for validation errors. Custom exceptions live in `exception/`.

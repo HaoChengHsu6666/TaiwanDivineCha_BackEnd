@@ -1,5 +1,6 @@
 package com.chrishsu.taiwanDivineCha.model;
 
+import com.chrishsu.taiwanDivineCha.constant.Role;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Data;
@@ -66,6 +67,11 @@ public class User implements UserDetails {
     @Column(name = "is_profile_completed", nullable = false, columnDefinition = "boolean default false")
     private Boolean isProfileCompleted = false; // 預設為 false
 
+    // 角色：預設 USER。columnDefinition 的 default 讓 ddl-auto=update 新增欄位時，既有資料列自動補上 'USER'
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", nullable = false, length = 20, columnDefinition = "varchar(20) default 'USER' not null")
+    private Role role = Role.USER;
+
     // 您可能需要手動添加 @PrePersist 和 @PreUpdate 如果不啟用 Spring Data JPA Auditing
     // 或者確保您的 @EnableJpaAuditing 配置正確 (通常在主應用類或配置類中)
     // 如果沒有啟用 auditing，那麼 @CreatedDate 和 @LastModifiedDate 不會自動工作
@@ -89,9 +95,8 @@ public class User implements UserDetails {
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        // For now, we'll return a simple "USER" role.
-        // You can expand this later to support multiple roles.
-        return List.of(new SimpleGrantedAuthority("ROLE_USER"));
+        Role effectiveRole = (role != null) ? role : Role.USER;
+        return List.of(new SimpleGrantedAuthority("ROLE_" + effectiveRole.name()));
     }
 
     @Override

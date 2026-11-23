@@ -2,6 +2,7 @@ package com.chrishsu.taiwanDivineCha.service.impl;
 
 import com.chrishsu.taiwanDivineCha.service.EmailService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
@@ -15,14 +16,13 @@ public class EmailServiceImpl implements EmailService {
 
   private final JavaMailSender mailSender;
 
-  // 您可以考慮從 application.properties 中讀取這個發件人郵箱
-  // @Value("${spring.mail.username}")
-  // private String senderEmail;
-  private final String senderEmail = "becomerocker@gmail.com"; // 使用您之前提供的發件人郵箱
+  // 發件人郵箱 = SMTP 登入帳號 (GMAIL_USERNAME)
+  private final String senderEmail;
 
   @Autowired
-  public EmailServiceImpl(JavaMailSender mailSender) {
+  public EmailServiceImpl(JavaMailSender mailSender, @Value("${spring.mail.username}") String senderEmail) {
     this.mailSender = mailSender;
+    this.senderEmail = senderEmail;
   }
 
   /**
