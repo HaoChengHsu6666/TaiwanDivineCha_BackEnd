@@ -27,6 +27,8 @@ Runtime dependencies that must be running locally:
 **Tests** (JUnit 5, `spring-boot-starter-test`, H2 test-scoped). `src/test/resources/application.properties` **replaces** the main properties file on the test classpath, so any new property the app needs at startup must be added there too. It defines H2 (`MODE=MySQL`), a dummy `jwt.secret`, `app.frontend.*`, and mail with `test-connection=false`. Redis is configured but never contacted unless a test exercises captcha logic.
 - `SecurityConfigTest`: `@SpringBootTest` + MockMvc with all services `@MockBean`'d. It asserts each route rule and CORS. Unauthenticated requests get **401** (`HttpStatusEntryPoint`); authenticated but under-privileged requests get **403**. Update this test whenever you change `SecurityConfig`.
 - `security/AuthFlowTest`: real users in H2 and the real filter chain (only captcha validation is mocked). It covers login status codes and messages, and expired/malformed/orphaned JWTs on protected, public and login endpoints, plus `validate-token`. Protected-endpoint checks use `GET /api/cart`, which creates a cart row, so delete carts before users in cleanup.
+- `service/RegistrationRecoveryTest`: resending verification email for unverified accounts (register, forgot-password, cooldown, old link invalidated) and log hygiene via `OutputCaptureExtension`. `EmailService` is `@MockBean`.
+- `controller/ContactUsControllerTest`: DTO validation messages, and that a client-supplied `id` can't overwrite an existing row.
 - `UserTest`: role → authority mapping. `TaiwanDivineChaApplicationTests`: context load.
 
 ## Architecture
@@ -43,7 +45,8 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
   - Product/category POST/PUT/DELETE require `ROLE_ADMIN`.
   - **Everything else requires a JWT**, so a new public endpoint must be added to this list.
 - **Registration / email verification:** there is no `verify-email` endpoint, by design.
-  - `POST /register` creates an unverified user with no password and stores an `emailVerificationToken` (24h).
+  - `POST /register` creates an unverified user with no password and stores an `emailVerificationToken` (24h). An already **verified** email → 409.
+  - **Resend:** for an existing **unverified** email, both `POST /register` and `POST /forgot-password` issue a fresh verification token (the old link stops working) and resend the verification email (`AuthServiceImpl.issueEmailVerification`). A 60s cooldown (`EMAIL_RESEND_COOLDOWN`) applies to **both** verification and password-reset emails: within it the call still reports success but sends nothing and keeps the existing token. This lets an account whose link expired recover; the frontend register tab blocks existing emails, so users reach it through 忘記密碼.
   - It emails a link to `${app.frontend.resetPasswordUrl}<token>`, the same frontend `reset-password/:token` page used for forgot-password.
   - `POST /reset-password` accepts **either** token type. With a verification token it sets the password and marks the email verified. With a reset token (10 min) it only changes the password.
   - `GET /validate-reset-token` only recognizes reset tokens.
@@ -60,4 +63,8 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 
 **Schema:** `spring.jpa.hibernate.ddl-auto=update`, so Hibernate evolves the schema from the entities. The SQL files in `src/main/resources/sql/` (and the older `src/main/java/.../sql/`) are reference DDL and are not executed automatically. Timestamps are set via `@PrePersist`/`@PreUpdate` (JPA auditing is not enabled), and the timezone is Asia/Taipei (GMT+8).
 
-**Error handling:** there is no global `@ControllerAdvice`. Only `AuthController` has a local `@ExceptionHandler` for validation errors. Custom exceptions live in `exception/`.
+**Contact form:** `POST /api/contactUs` binds `dto/ContactUsRequest` (validated, with Chinese messages; lengths follow `sql/contact_us.sql`), never the `ContactUs` entity, so clients can't set `id` and overwrite rows. Responses are `ApiResponse {success, message}`, including the 400 validation errors.
+
+**Error handling:** there is no global `@ControllerAdvice`. `AuthController` and `ContactUsController` each have local `@ExceptionHandler`s for validation errors. Custom exceptions live in `exception/`.
+
+**Logging:** use Lombok `@Slf4j`, never `System.out`/`System.err`. Never log tokens (JWT, verification, reset), captcha text, passwords, email addresses, or whole request DTOs (orders contain card data); log the user id instead. `RegistrationRecoveryTest` asserts some of this. SQL and Spring Security debug logging are off by default; turn them on with `SHOW_SQL=true` / `SECURITY_LOG_LEVEL=DEBUG` in `.env`.

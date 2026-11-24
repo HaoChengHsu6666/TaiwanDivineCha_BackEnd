@@ -14,6 +14,7 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid; // 用於啟用 DTO 中的 @NotBlank, @Email 等驗證
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.HashMap;
 import java.util.Map;
 
+@Slf4j
 @RestController
 @RequestMapping("/api/auth") // 所有認證相關的 API 都以 /api/auth 開頭
 public class AuthController {
@@ -58,7 +60,7 @@ public class AuthController {
       return ResponseEntity.status(HttpStatus.CREATED).body(registeredUser); // 201 Created
     } catch (UserAlreadyExistsException e) {
       // 捕獲自定義的 UserAlreadyExistsException，返回 409 Conflict
-      System.err.println("Registration failed: " + e.getMessage()); // 記錄錯誤
+      log.info("Registration rejected: email already verified");
       // 建議：為保持 JSON 格式一致性，這裡也可以返回一個帶有 message 的 JSON
       // Map<String, String> errorResponse = new HashMap<>();
       // errorResponse.put("message", "此電子郵件已被註冊。");
@@ -66,7 +68,7 @@ public class AuthController {
       return ResponseEntity.status(HttpStatus.CONFLICT).build(); // 返回 409 Conflict，不帶具體錯誤訊息，提高安全性
     } catch (IllegalArgumentException e) {
       // 捕獲其他如密碼不符合規則等驗證失敗（如果沒有被 @Valid 處理掉）
-      System.err.println("Registration failed due to invalid argument: " + e.getMessage()); // 記錄錯誤
+      log.info("Registration rejected: {}", e.getMessage());
       // 同樣建議這裡返回 JSON
       // Map<String, String> errorResponse = new HashMap<>();
       // errorResponse.put("message", e.getMessage());
@@ -105,7 +107,7 @@ public class AuthController {
               new UsernamePasswordAuthenticationToken(loginRequest.getEmail(), loginRequest.getPassword()));
     } catch (DisabledException e) {
       // User.isEnabled() == isEmailVerified
-      return errorResponse(HttpStatus.FORBIDDEN, "此帳號尚未完成 Email 驗證，請至信箱點擊驗證連結並設定密碼。");
+      return errorResponse(HttpStatus.FORBIDDEN, "此帳號尚未完成 Email 驗證，請至信箱點擊驗證連結並設定密碼；若連結已過期，請使用「忘記密碼」重新寄送。");
     } catch (AuthenticationException e) {
       // 帳號不存在、密碼錯誤 (含尚未設定密碼) 統一訊息，避免洩露帳號是否存在
       return errorResponse(HttpStatus.UNAUTHORIZED, "電子郵件或密碼錯誤。");
@@ -130,7 +132,7 @@ public class AuthController {
     // 為了安全，無論郵箱是否存在，都返回相同的成功訊息，避免洩露用戶信息
     authService.createPasswordResetTokenForUser(request.getEmail());
     Map<String, String> response = new HashMap<>();
-    response.put("message", "如果您的電子郵件存在，我們已發送重設密碼連結。"); // 將訊息放入 JSON 中
+    response.put("message", "如果此電子郵件已註冊，我們已寄出設定密碼的連結，請至信箱查收。"); // 將訊息放入 JSON 中
     return ResponseEntity.ok(response); // 返回 JSON 響應
   }
 
@@ -149,19 +151,19 @@ public class AuthController {
       return ResponseEntity.ok(response); // 返回 200 OK 和 JSON 響應
     } catch (InvalidTokenException e) {
       // 捕獲自定義的 InvalidTokenException (無效或過期 token)，返回 400 Bad Request
-      System.err.println("Reset password failed: " + e.getMessage()); // 記錄錯誤
+      log.info("Reset password rejected: {}", e.getMessage());
       Map<String, String> errorResponse = new HashMap<>();
       errorResponse.put("message", e.getMessage()); // 將錯誤訊息放入 JSON 中
       return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(errorResponse); // 返回 JSON 錯誤響應
     } catch (IllegalArgumentException e) {
       // 捕獲 IllegalArgumentException (例如密碼長度不夠)，返回 400 Bad Request
-      System.err.println("Reset password failed: " + e.getMessage()); // 記錄錯誤
+      log.info("Reset password rejected: {}", e.getMessage());
       Map<String, String> errorResponse = new HashMap<>();
       errorResponse.put("message", e.getMessage()); // 將錯誤訊息放入 JSON 中
       return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(errorResponse); // 返回 JSON 錯誤響應
     } catch (Exception e) {
       // 捕獲其他未知錯誤，返回 500 Internal Server Error
-      System.err.println("An unexpected error occurred during password reset: " + e.getMessage()); // 記錄錯誤
+      log.error("Unexpected error during password reset", e);
       Map<String, String> errorResponse = new HashMap<>();
       errorResponse.put("message", "重設密碼時發生未知錯誤，請稍後再試。"); // 將錯誤訊息放入 JSON 中
       return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResponse); // 返回 JSON 錯誤響應
@@ -199,7 +201,7 @@ public class AuthController {
       }
       errors.put(fieldName, errorMessage);
     });
-    System.err.println("Validation errors: " + errors); // 記錄驗證錯誤
+    log.debug("Validation errors on fields {}", errors.keySet()); // 只記欄位名，不記使用者輸入
     return errors;
   }
 
@@ -235,7 +237,7 @@ public class AuthController {
       // 返回 Base64 編碼的圖片字符串
       return ResponseEntity.ok(base64Image); // 200 OK
     } catch (Exception e) {
-      System.err.println("Error generating captcha: " + e.getMessage());
+      log.error("Failed to generate captcha", e);
       return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Failed to generate captcha.");
     }
   }

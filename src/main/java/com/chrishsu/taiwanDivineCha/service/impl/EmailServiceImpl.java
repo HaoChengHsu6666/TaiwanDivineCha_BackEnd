@@ -1,6 +1,7 @@
 package com.chrishsu.taiwanDivineCha.service.impl;
 
 import com.chrishsu.taiwanDivineCha.service.EmailService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Service;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 
+@Slf4j
 @Service
 public class EmailServiceImpl implements EmailService {
 
@@ -52,13 +54,12 @@ public class EmailServiceImpl implements EmailService {
       helper.setText(htmlContent, true); // true 表示內容是 HTML
 
       mailSender.send(message);
-      System.out.println("重設密碼郵件已發送至: " + toEmail);
     } catch (MessagingException e) {
-      System.err.println("發送重設密碼郵件時發生錯誤: " + e.getMessage());
+      log.error("Failed to build password reset email", e);
       // 在實際應用中，您可能需要記錄更詳細的錯誤或拋出自定義異常
       throw new RuntimeException("無法發送重設密碼郵件", e);
     } catch (MailException e) {
-      System.err.println("郵件服務器錯誤: " + e.getMessage());
+      log.error("Mail server error while sending password reset email", e);
       throw new RuntimeException("郵件服務器暫時不可用", e);
     }
   }
@@ -92,12 +93,11 @@ public class EmailServiceImpl implements EmailService {
       helper.setText(htmlContent, true); // true 表示內容是 HTML
 
       mailSender.send(message);
-      System.out.println("電子郵件驗證郵件已發送至: " + to);
     } catch (MessagingException e) {
-      System.err.println("發送電子郵件驗證郵件時發生錯誤: " + e.getMessage());
+      log.error("Failed to build verification email", e);
       throw new RuntimeException("無法發送電子郵件驗證郵件", e);
     } catch (MailException e) {
-      System.err.println("郵件服務器錯誤: " + e.getMessage());
+      log.error("Mail server error while sending verification email", e);
       throw new RuntimeException("郵件服務器暫時不可用", e);
     }
   }

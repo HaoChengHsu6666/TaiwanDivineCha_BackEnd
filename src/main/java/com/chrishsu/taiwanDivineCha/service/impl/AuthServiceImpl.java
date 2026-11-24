@@ -13,6 +13,7 @@ import com.chrishsu.taiwanDivineCha.exception.InvalidTokenException; // 自定�
 import com.chrishsu.taiwanDivineCha.exception.UserAlreadyExistsException; // 自定義異常
 import com.chrishsu.taiwanDivineCha.exception.BadCredentialsException; // 自定義異常，或使用 Spring Security 內建的
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UsernameNotFoundException; // 引入 UsernameNotFoundException
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -27,6 +28,7 @@ import java.util.UUID;
 import java.util.Optional;
 import java.util.HashMap;
 import java.util.Map;
+import java.security.SecureRandom;
 import java.util.Random;
 
 import java.awt.*;
@@ -36,6 +38,7 @@ import java.io.IOException;
 import java.util.Base64;
 import javax.imageio.ImageIO; // 確保導入這個
 
+@Slf4j
 @Service
 public class AuthServiceImpl implements AuthService {
 
@@ -55,6 +58,12 @@ public class AuthServiceImpl implements AuthService {
   private static final String CAPTCHA_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   private static final long CAPTCHA_EXPIRATION_MINUTES = 5; // 驗證碼有效期 5 分鐘
 
+  // Email 驗證連結有效期，以及重寄驗證信的冷卻時間 (避免被拿來大量寄信)
+  static final Duration EMAIL_VERIFICATION_VALIDITY = Duration.ofHours(24);
+  static final Duration PASSWORD_RESET_VALIDITY = Duration.ofMinutes(10);
+  /** 驗證信與重設密碼信共用的重寄冷卻時間：冷卻中仍回應成功，但不再寄信，避免被拿來大量寄信。 */
+  static final Duration EMAIL_RESEND_COOLDOWN = Duration.ofSeconds(60);
+
   public AuthServiceImpl(UserRepository userRepository, EmailService emailService,
                          PasswordEncoder passwordEncoder, StringRedisTemplate redisTemplate) { // 注入 RedisTemplate
     this.userRepository = userRepository;
@@ -71,29 +80,55 @@ public class AuthServiceImpl implements AuthService {
   @Override
   @Transactional
   public UserDto registerUser(RegisterRequest registerRequest) {
-    if (userRepository.existsByEmail(registerRequest.getEmail())) {
-      throw new UserAlreadyExistsException("Email is already registered: " + registerRequest.getEmail());
+    Optional<User> existing = userRepository.findByEmail(registerRequest.getEmail());
+    if (existing.isPresent()) {
+      User user = existing.get();
+      if (Boolean.TRUE.equals(user.getIsEmailVerified())) {
+        throw new UserAlreadyExistsException("Email is already registered.");
+      }
+      // 已註冊但尚未驗證 (例如驗證信過期或遺失)：重新寄送驗證信，避免帳號永久卡住
+      issueEmailVerification(user);
+      return new UserDto(user.getUserId(), user.getEmail());
     }
 
     User newUser = new User();
     newUser.setEmail(registerRequest.getEmail());
-
-    // --- 核心修改：生成 Email 驗證 token 並設置帳號為未驗證 ---
-    String emailVerificationToken = UUID.randomUUID().toString();
-    // 驗證連結 24 小時有效
-    LocalDateTime emailVerificationTokenExpiry = LocalDateTime.now().plusHours(24);
-
-    newUser.setEmailVerificationToken(emailVerificationToken);
-    newUser.setEmailVerificationTokenExpiry(emailVerificationTokenExpiry);
     newUser.setIsEmailVerified(false); // 新註冊用戶預設為未驗證
-
-    User savedUser = userRepository.save(newUser); // 保存包含驗證 token 的用戶信息
-
-    // --- 核心修改：發送 Email 驗證郵件 ---
-    String verificationLink = frontendResetPasswordUrl + emailVerificationToken;
-    emailService.sendEmailVerificationAndSetPasswordEmail(savedUser.getEmail(), verificationLink); // 您需要在 EmailService 中實現此方法
-
+    User savedUser = issueEmailVerification(newUser);
     return new UserDto(savedUser.getUserId(), savedUser.getEmail());
+  }
+
+  /**
+   * token 到期時間 = 寄出時間 + 有效期，因此可反推上次寄信時間；距今未滿冷卻時間則視為冷卻中。
+   */
+  private static boolean withinResendCooldown(LocalDateTime currentExpiry, Duration validity, LocalDateTime now) {
+    if (currentExpiry == null) {
+      return false;
+    }
+    LocalDateTime lastSentAt = currentExpiry.minus(validity);
+    return lastSentAt.isAfter(now.minus(EMAIL_RESEND_COOLDOWN));
+  }
+
+  /**
+   * 產生新的 Email 驗證 token (24 小時有效，舊連結隨即失效) 並寄出「驗證 Email 並設定密碼」信。
+   * 若距離上次寄送未滿冷卻時間則不重寄 (呼叫端仍回應成功，避免洩露資訊或被濫用寄信)。
+   * @return 儲存後的使用者
+   */
+  private User issueEmailVerification(User user) {
+    LocalDateTime now = LocalDateTime.now();
+    if (withinResendCooldown(user.getEmailVerificationTokenExpiry(), EMAIL_VERIFICATION_VALIDITY, now)) {
+      log.info("Verification email for user {} not resent: within resend cooldown", user.getUserId());
+      return user;
+    }
+
+    String token = UUID.randomUUID().toString();
+    user.setEmailVerificationToken(token);
+    user.setEmailVerificationTokenExpiry(now.plus(EMAIL_VERIFICATION_VALIDITY));
+    User savedUser = userRepository.save(user);
+
+    emailService.sendEmailVerificationAndSetPasswordEmail(savedUser.getEmail(), frontendResetPasswordUrl + token);
+    log.info("Verification email issued for user {}", savedUser.getUserId());
+    return savedUser;
   }
 
   /**
@@ -144,26 +179,34 @@ public class AuthServiceImpl implements AuthService {
 
     if (userOptional.isEmpty()) {
       // 為了安全，即使找不到用戶，也返回成功訊息，避免洩露用戶是否存在
-      System.out.println("Attempted forgot password for non-existent email: " + email);
+      log.info("Forgot password requested for an unknown email");
       return; // 不拋出異常，假裝成功
     }
 
     User user = userOptional.get();
 
-    // --- 核心修改：只有已驗證的 Email 才能請求重設密碼 ---
-    if (user.getIsEmailVerified() == null || !user.getIsEmailVerified()) {
-      System.out.println("Forgot password requested for unverified email: " + email);
-      return; // 返回成功訊息，但實際上不發送郵件
+    // 尚未驗證的帳號 (例如驗證信已過期)：改寄新的「驗證 Email 並設定密碼」信，
+    // 使用者在同一個 reset-password 頁面設定密碼即完成驗證
+    if (!Boolean.TRUE.equals(user.getIsEmailVerified())) {
+      issueEmailVerification(user);
+      return;
+    }
+
+    LocalDateTime now = LocalDateTime.now();
+    if (withinResendCooldown(user.getResetPasswordExpires(), PASSWORD_RESET_VALIDITY, now)) {
+      log.info("Password reset email for user {} not resent: within resend cooldown", user.getUserId());
+      return;
     }
 
     String token = UUID.randomUUID().toString(); // 生成 UUID 作為令牌
     user.setResetPasswordToken(token);
-    user.setResetPasswordExpires(LocalDateTime.now().plusMinutes(10)); // 設定令牌有效期， 10分鐘
+    user.setResetPasswordExpires(now.plus(PASSWORD_RESET_VALIDITY)); // 設定令牌有效期， 10分鐘
     userRepository.save(user);
 
     // 構建重設連結 (這個連結現在用於「忘記密碼」和「首次設定密碼」)
     String resetLink = frontendResetPasswordUrl + token;
     emailService.sendResetPasswordEmail(user.getEmail(), resetLink);
+    log.info("Password reset email issued for user {}", user.getUserId());
 
   }
 
@@ -176,21 +219,17 @@ public class AuthServiceImpl implements AuthService {
   @Override
   @Transactional
   public void resetPassword(String token, String newPassword) {
-    System.out.println("Received token in resetPassword: " + token); // Log the token received
 
     // 嘗試查找 email_verification_token
     Optional<User> userByEmailVerificationToken = userRepository.findByEmailVerificationToken(token);
-    System.out.println("userByEmailVerificationToken.isPresent(): " + userByEmailVerificationToken.isPresent());
 
     // 嘗試查找 reset_password_token
     Optional<User> userByResetPasswordToken = userRepository.findByResetPasswordToken(token);
-    System.out.println("userByResetPasswordToken.isPresent(): " + userByResetPasswordToken.isPresent());
 
     User user;
 
     if (userByEmailVerificationToken.isPresent()) {
       user = userByEmailVerificationToken.get();
-      System.out.println("Found user by email verification token: " + user.getEmail());
 
       // 檢查 Email 驗證 Token 是否過期
       if (user.getEmailVerificationTokenExpiry() == null || user.getEmailVerificationTokenExpiry().isBefore(LocalDateTime.now())) {
@@ -204,7 +243,6 @@ public class AuthServiceImpl implements AuthService {
 
     } else if (userByResetPasswordToken.isPresent()) {
       user = userByResetPasswordToken.get();
-      System.out.println("Found user by reset password token: " + user.getEmail());
 
       // 檢查重設密碼 Token 是否過期
       if (user.getResetPasswordExpires() == null || user.getResetPasswordExpires().isBefore(LocalDateTime.now())) {
@@ -215,7 +253,7 @@ public class AuthServiceImpl implements AuthService {
       user.setResetPasswordExpires(null);
 
     } else {
-      System.err.println("No user found for token: " + token); // Log which token failed
+      log.info("Reset password attempted with an unknown token");
       // 如果兩種 Token 都找不到對應的用戶，則拋出無效 Token 異常
       throw new InvalidTokenException("Invalid token provided.");
     }
@@ -288,19 +326,18 @@ public class AuthServiceImpl implements AuthService {
 
     if (storedCaptcha == null) {
       // 驗證碼不存在或已過期
-      System.out.println("Captcha ID not found or expired: " + captchaId);
+      log.debug("Captcha not found or expired");
       return false;
     }
 
     // 驗證通過後從 Redis 中刪除驗證碼，防止重用
     redisTemplate.delete("captcha:" + captchaId);
-    System.out.println("Captcha removed from Redis: " + captchaId);
 
 
     // 比較時忽略大小寫，提高用戶體驗
     boolean isValid = storedCaptcha.equalsIgnoreCase(userInputCaptcha);
     if (!isValid) {
-      System.out.println("Captcha mismatch for ID " + captchaId + ": Stored='" + storedCaptcha + "', Input='" + userInputCaptcha + "'");
+      log.debug("Captcha mismatch");
     }
     return isValid;
   }
@@ -308,11 +345,10 @@ public class AuthServiceImpl implements AuthService {
   // 輔助方法：生成隨機驗證碼字符串
   private String generateRandomCaptchaText(int length) {
     StringBuilder captcha = new StringBuilder();
-    Random rnd = new Random();
+    Random rnd = new SecureRandom(); // 驗證碼內容需不可預測
     for (int i = 0; i < length; i++) {
       captcha.append(CAPTCHA_CHARS.charAt(rnd.nextInt(CAPTCHA_CHARS.length())));
     }
-    System.out.println("Generated captcha text: " + captcha.toString());
     return captcha.toString();
   }
 
@@ -350,10 +386,9 @@ public class AuthServiceImpl implements AuthService {
     try {
       ImageIO.write(image, "png", baos);
       String base64String = "data:image/png;base64," + Base64.getEncoder().encodeToString(baos.toByteArray());
-      // System.out.println("Generated Base64 Image: " + base64String.substring(0, Math.min(base64String.length(), 100)) + "..."); // 打印部分 Base64 字符串
       return base64String;
     } catch (IOException e) {
-      System.err.println("Error converting captcha image to Base64: " + e.getMessage());
+      log.error("Failed to encode captcha image", e);
       // 拋出一個運行時異常，讓 Spring 處理，或者返回一個錯誤標識
       throw new RuntimeException("Failed to generate captcha image.", e);
     }
