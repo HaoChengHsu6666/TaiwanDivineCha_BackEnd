@@ -188,7 +188,7 @@ public class AuthController {
   // 當 @Valid 註解的 DTO 驗證失敗時，會拋出 MethodArgumentNotValidException
   @ResponseStatus(HttpStatus.BAD_REQUEST) // 設定響應狀態碼為 400 Bad Request
   @ExceptionHandler(MethodArgumentNotValidException.class)
-  public Map<String, String> handleValidationExceptions(MethodArgumentNotValidException ex) {
+  public Map<String, Object> handleValidationExceptions(MethodArgumentNotValidException ex) {
     Map<String, String> errors = new HashMap<>();
     ex.getBindingResult().getAllErrors().forEach((error) -> {
       String fieldName = "";
@@ -204,7 +204,11 @@ public class AuthController {
       errors.put(fieldName, errorMessage);
     });
     log.debug("Validation errors on fields {}", errors.keySet()); // 只記欄位名，不記使用者輸入
-    return errors;
+    // message：給前端直接顯示 (前端 AuthService.handleError 讀 error.error.message)；errors：各欄位的訊息
+    String message = ex.getBindingResult().getAllErrors().isEmpty()
+            ? "輸入資料格式不正確。"
+            : ex.getBindingResult().getAllErrors().get(0).getDefaultMessage();
+    return Map.of("message", message, "errors", errors);
   }
 
 

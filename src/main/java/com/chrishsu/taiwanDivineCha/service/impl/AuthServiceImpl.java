@@ -1,5 +1,6 @@
 package com.chrishsu.taiwanDivineCha.service.impl;
 
+import com.chrishsu.taiwanDivineCha.constant.PasswordPolicy;
 import com.chrishsu.taiwanDivineCha.model.User;
 import com.chrishsu.taiwanDivineCha.service.AuthService; // 引入介面
 import com.chrishsu.taiwanDivineCha.service.EmailService;
@@ -180,6 +181,11 @@ public class AuthServiceImpl implements AuthService {
   @Override
   @Transactional
   public void resetPassword(String token, String newPassword) {
+    // 先檢查密碼規則 (與 ResetPasswordRequest 的 @Pattern 相同，作為二次防線)；
+    // 在動到 token 之前就擋下，無效輸入不會改變使用者狀態
+    if (!PasswordPolicy.isValid(newPassword)) {
+      throw new IllegalArgumentException(PasswordPolicy.MESSAGE);
+    }
 
     // 嘗試查找 email_verification_token
     Optional<User> userByEmailVerificationToken = userRepository.findByEmailVerificationToken(token);
@@ -194,7 +200,7 @@ public class AuthServiceImpl implements AuthService {
 
       // 檢查 Email 驗證 Token 是否過期
       if (user.getEmailVerificationTokenExpiry() == null || user.getEmailVerificationTokenExpiry().isBefore(LocalDateTime.now())) {
-        throw new InvalidTokenException("Email verification token is expired or invalid.");
+        throw new InvalidTokenException("驗證連結已過期，請使用「忘記密碼」重新寄送。");
       }
       // 驗證成功後，標記 Email 為已驗證
       user.setIsEmailVerified(true);
@@ -207,7 +213,7 @@ public class AuthServiceImpl implements AuthService {
 
       // 檢查重設密碼 Token 是否過期
       if (user.getResetPasswordExpires() == null || user.getResetPasswordExpires().isBefore(LocalDateTime.now())) {
-        throw new InvalidTokenException("Reset password token is expired or invalid.");
+        throw new InvalidTokenException("重設密碼連結已過期，請使用「忘記密碼」重新申請。");
       }
       // 清空 reset_password_token
       user.setResetPasswordToken(null);
@@ -216,14 +222,7 @@ public class AuthServiceImpl implements AuthService {
     } else {
       log.info("Reset password attempted with an unknown token");
       // 如果兩種 Token 都找不到對應的用戶，則拋出無效 Token 異常
-      throw new InvalidTokenException("Invalid token provided.");
-    }
-
-    // 驗證新密碼的複雜度 (這裡可以重複前端的驗證邏輯，作為二次驗證)
-    // 這個檢查應在確定用戶存在且 Token 有效之後進行
-    if (newPassword == null || newPassword.length() < 8 ||
-            !newPassword.matches("^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[@$!%*?&])[A-Za-z\\d@$!%*?&]{8,}$")) {
-      throw new IllegalArgumentException("Password does not meet complexity requirements.");
+      throw new InvalidTokenException("連結無效或已使用過，請使用「忘記密碼」重新申請。");
     }
 
     // 加密新密碼並保存用戶信息

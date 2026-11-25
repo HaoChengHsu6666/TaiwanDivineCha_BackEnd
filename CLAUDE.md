@@ -29,6 +29,8 @@ Runtime dependencies that must be running locally:
 - `security/AuthFlowTest`: real users in H2 and the real filter chain (only captcha validation is mocked). It covers login status codes and messages, and expired/malformed/orphaned JWTs on protected, public and login endpoints, plus `validate-token`. Protected-endpoint checks use `GET /api/cart`, which creates a cart row, so delete carts before users in cleanup.
 - `service/RegistrationRecoveryTest`: resending verification email for unverified accounts (register, forgot-password, cooldown, old link invalidated) and log hygiene via `OutputCaptureExtension`. `EmailService` is `@MockBean`.
 - `controller/ProfileControllerTest`: `GET`/`PUT /api/auth/profile` with a real JWT. It checks that `isProfileCompleted` is derived from the name, and that a client-sent value is ignored.
+- `controller/ResetPasswordControllerTest`: covers the password rule on `POST /reset-password` (an invalid password returns 400 `{message}` and does not consume the token), plus the Chinese token-error messages.
+- `constant/PasswordPolicyTest`: a plain unit test listing valid and invalid password examples.
 - `controller/ContactUsControllerTest`: DTO validation messages, and that a client-supplied `id` can't overwrite an existing row.
 - `UserTest`: role → authority mapping. `TaiwanDivineChaApplicationTests`: context load.
 
@@ -51,6 +53,7 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
   - It emails a link to `${app.frontend.resetPasswordUrl}<token>`, the same frontend `reset-password/:token` page used for forgot-password.
   - `POST /reset-password` accepts **either** token type. With a verification token it sets the password and marks the email verified. With a reset token (10 min) it only changes the password.
   - `GET /validate-reset-token` only recognizes reset tokens.
+  - **Password rule:** `constant/PasswordPolicy` is the single backend source: 8–64 characters, with upper and lower case, a digit, and one of `@$!%*?&`, and no other characters. The 64 cap keeps passwords under BCrypt's 72-byte limit. `ResetPasswordRequest` applies it through `@Pattern(regexp = PasswordPolicy.REGEX)`, and `resetPassword()` checks it again **before** touching the token. Login does not check it. It is mirrored in frontend `core/validators/password-policy.ts`, so **change both**.
 - `POST /validate-token` is public and returns `{isValid: <principal != null>}`, so it reflects whether the request's JWT is valid.
 - **Login errors** (`AuthController.login`): wrong captcha → 401; wrong password or unknown email → 401 with one shared message; unverified email (`DisabledException`) → 403. Bodies are `{message}` in Chinese. Catch Spring's `org.springframework.security.authentication` exceptions here. (A custom `BadCredentialsException` and a duplicate, unused `AuthService.loginUser` once caused every wrong password to be a 500 and hid `isProfileCompleted` from the real login response. Both have been removed. Keep a single login path in `AuthController`.)
 - Login requires a captcha. `GET /api/auth/captcha` generates it and stores it in Redis, and login verifies it.
@@ -66,6 +69,6 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 
 **Contact form:** `POST /api/contactUs` binds `dto/ContactUsRequest` (validated, with Chinese messages; lengths follow `sql/contact_us.sql`), never the `ContactUs` entity, so clients can't set `id` and overwrite rows. Responses are `ApiResponse {success, message}`, including the 400 validation errors.
 
-**Error handling:** there is no global `@ControllerAdvice`. `AuthController` and `ContactUsController` each have local `@ExceptionHandler`s for validation errors. Custom exceptions live in `exception/`.
+**Error handling:** there is no global `@ControllerAdvice`. `AuthController` and `ContactUsController` each have local `@ExceptionHandler`s for validation errors. `AuthController` returns 400 `{message: <first error>, errors: {field: message}}`, and the frontend shows `message`. Keep user-facing messages in Chinese. Custom exceptions live in `exception/`.
 
 **Logging:** use Lombok `@Slf4j`, never `System.out`/`System.err`. Never log tokens (JWT, verification, reset), captcha text, passwords, email addresses, or whole request DTOs (orders contain card data); log the user id instead. `RegistrationRecoveryTest` asserts some of this. SQL and Spring Security debug logging are off by default; turn them on with `SHOW_SQL=true` / `SECURITY_LOG_LEVEL=DEBUG` in `.env`.
