@@ -5,13 +5,10 @@ import com.chrishsu.taiwanDivineCha.service.AuthService; // 引入介面
 import com.chrishsu.taiwanDivineCha.service.EmailService;
 import com.chrishsu.taiwanDivineCha.repository.UserRepository;
 import com.chrishsu.taiwanDivineCha.dto.UserDto; // 用於返回用戶信息
-import com.chrishsu.taiwanDivineCha.dto.LoginRequest;
-import com.chrishsu.taiwanDivineCha.dto.LoginResponse;
 import com.chrishsu.taiwanDivineCha.dto.RegisterRequest;
 import com.chrishsu.taiwanDivineCha.dto.UserProfileDto; // 引入 UserProfileDto
 import com.chrishsu.taiwanDivineCha.exception.InvalidTokenException; // 自定義異常
 import com.chrishsu.taiwanDivineCha.exception.UserAlreadyExistsException; // 自定義異常
-import com.chrishsu.taiwanDivineCha.exception.BadCredentialsException; // 自定義異常，或使用 Spring Security 內建的
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,6 +16,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException; 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import org.springframework.data.redis.core.StringRedisTemplate; // 引入 RedisTemplate
 import java.time.Duration; // 用於設置 Redis 鍵的過期時間
 
@@ -130,43 +128,6 @@ public class AuthServiceImpl implements AuthService {
     log.info("Verification email issued for user {}", savedUser.getUserId());
     return savedUser;
   }
-
-  /**
-   * 用戶登入
-   * @param loginRequest 包含 email, password, captcha 和 captchaId 的登入請求
-   * @return 登入響應 (例如 JWT token 或用戶基本信息)
-   */
-  @Override
-  @Transactional(readOnly = true) // 讀取操作，設置為只讀事務
-  public LoginResponse loginUser(LoginRequest loginRequest) {
-    // 1. 驗證驗證碼
-    String captchaId = loginRequest.getCaptchaId();
-    String userInputCaptcha = loginRequest.getCaptcha();
-
-    if (captchaId == null || userInputCaptcha == null || !validateCaptcha(captchaId, userInputCaptcha)) {
-      // 驗證碼錯誤或過期，拋出 BadCredentialsException
-      throw new BadCredentialsException("Invalid captcha.");
-    }
-
-    // 2. 驗證用戶名和密碼
-    User user = userRepository.findByEmail(loginRequest.getEmail())
-            .orElseThrow(() -> new BadCredentialsException("Email or password incorrect.")); // 統一錯誤訊息，避免洩露用戶是否存在
-
-    // 核心修改：登入時檢查 Email 是否已驗證
-    if (user.getIsEmailVerified() == null || !user.getIsEmailVerified()) {
-      throw new BadCredentialsException("Please verify your email address before logging in.");
-    }
-
-    // 驗證密碼
-    if (!passwordEncoder.matches(loginRequest.getPassword(), user.getPassword())) {
-      throw new BadCredentialsException("Email or password incorrect.");
-    }
-
-    // 如果是 JWT 認證，這裡會生成 JWT token
-    return new LoginResponse("Login successful!", user.getEmail(), user.getIsProfileCompleted());
-    // 實際應用中，這裡會返回 JWT Token
-  }
-
 
   /**
    * 忘記密碼請求 - 生成 token 並發送郵件
@@ -441,16 +402,14 @@ public class AuthServiceImpl implements AuthService {
     User user = userRepository.findByEmail(email)
             .orElseThrow(() -> new UsernameNotFoundException("User not found with email: " + email));
 
-    user.setName(userProfileDto.getName());
+    // 姓名去除前後空白，空白字串視為未填
+    String name = StringUtils.hasText(userProfileDto.getName()) ? userProfileDto.getName().trim() : null;
+    user.setName(name);
     user.setMobile(userProfileDto.getMobile());
     user.setBirth(userProfileDto.getBirth());
 
-    // 如果姓名不為空，則將 isProfileCompleted 設置為 true
-    if (userProfileDto.getName() != null && !userProfileDto.getName().trim().isEmpty()) {
-        user.setIsProfileCompleted(true);
-    } else {
-        user.setIsProfileCompleted(false); // 如果姓名為空，則設置為 false
-    }
+    // isProfileCompleted 一律由伺服器依姓名判定，忽略用戶端送來的值
+    user.setIsProfileCompleted(name != null);
 
     User updatedUser = userRepository.save(user);
 

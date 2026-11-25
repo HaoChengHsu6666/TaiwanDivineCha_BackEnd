@@ -114,7 +114,20 @@ class AuthFlowTest {
     void loginSucceedsWithCorrectCredentials() throws Exception {
         mockMvc.perform(login(VERIFIED_EMAIL, PASSWORD, GOOD_CAPTCHA))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.token", not(emptyOrNullString())));
+                .andExpect(jsonPath("$.token", not(emptyOrNullString())))
+                .andExpect(jsonPath("$.isProfileCompleted").value(false)); // 尚未填姓名 → 前端導向個人中心
+    }
+
+    @Test
+    void loginReportsCompletedProfile() throws Exception {
+        User user = userRepository.findByEmail(VERIFIED_EMAIL).orElseThrow();
+        user.setName("王小明");
+        user.setIsProfileCompleted(true);
+        userRepository.save(user);
+
+        mockMvc.perform(login(VERIFIED_EMAIL, PASSWORD, GOOD_CAPTCHA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isProfileCompleted").value(true));
     }
 
     @Test

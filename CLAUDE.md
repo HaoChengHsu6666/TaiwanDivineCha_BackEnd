@@ -28,6 +28,7 @@ Runtime dependencies that must be running locally:
 - `SecurityConfigTest`: `@SpringBootTest` + MockMvc with all services `@MockBean`'d. It asserts each route rule and CORS. Unauthenticated requests get **401** (`HttpStatusEntryPoint`); authenticated but under-privileged requests get **403**. Update this test whenever you change `SecurityConfig`.
 - `security/AuthFlowTest`: real users in H2 and the real filter chain (only captcha validation is mocked). It covers login status codes and messages, and expired/malformed/orphaned JWTs on protected, public and login endpoints, plus `validate-token`. Protected-endpoint checks use `GET /api/cart`, which creates a cart row, so delete carts before users in cleanup.
 - `service/RegistrationRecoveryTest`: resending verification email for unverified accounts (register, forgot-password, cooldown, old link invalidated) and log hygiene via `OutputCaptureExtension`. `EmailService` is `@MockBean`.
+- `controller/ProfileControllerTest`: `GET`/`PUT /api/auth/profile` with a real JWT. It checks that `isProfileCompleted` is derived from the name, and that a client-sent value is ignored.
 - `controller/ContactUsControllerTest`: DTO validation messages, and that a client-supplied `id` can't overwrite an existing row.
 - `UserTest`: role → authority mapping. `TaiwanDivineChaApplicationTests`: context load.
 
@@ -51,9 +52,9 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
   - `POST /reset-password` accepts **either** token type. With a verification token it sets the password and marks the email verified. With a reset token (10 min) it only changes the password.
   - `GET /validate-reset-token` only recognizes reset tokens.
 - `POST /validate-token` is public and returns `{isValid: <principal != null>}`, so it reflects whether the request's JWT is valid.
-- **Login errors** (`AuthController.login`): wrong captcha → 401; wrong password or unknown email → 401 with one shared message; unverified email (`DisabledException`) → 403. Bodies are `{message}` in Chinese. Catch Spring's `org.springframework.security.authentication` exceptions here: the project's own `exception/BadCredentialsException` is unrelated to them (that mismatch once turned every wrong password into a 500).
+- **Login errors** (`AuthController.login`): wrong captcha → 401; wrong password or unknown email → 401 with one shared message; unverified email (`DisabledException`) → 403. Bodies are `{message}` in Chinese. Catch Spring's `org.springframework.security.authentication` exceptions here. (A custom `BadCredentialsException` and a duplicate, unused `AuthService.loginUser` once caused every wrong password to be a 500 and hid `isProfileCompleted` from the real login response. Both have been removed. Keep a single login path in `AuthController`.)
 - Login requires a captcha. `GET /api/auth/captcha` generates it and stores it in Redis, and login verifies it.
-- First login requires a profile. `User.isProfileCompleted` gates whether the frontend forces name entry.
+- **First-login profile:** a successful login returns `AuthenticationResponse {token, isProfileCompleted}`. When it is `false`, the frontend sends the user to the personal center to enter a name. The server alone derives `isProfileCompleted` in `PUT /api/auth/profile`: true iff the trimmed name is non-blank, a blank name is stored as `null`, and any client-sent value is ignored.
 
 **Cart pricing by weight:** `Product.price` is the price for one 斤 (600g). Cart items are keyed by `(cart, product, weight)`. `CartServiceImpl` scales price by weight: 300 → ×0.5 (半斤), 150 → ×0.25 (四兩), otherwise ×1. Keep this in sync if weights change.
 

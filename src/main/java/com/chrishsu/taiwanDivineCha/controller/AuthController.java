@@ -25,7 +25,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 
@@ -81,7 +80,7 @@ public class AuthController {
    * 用戶登入
    * POST /api/auth/login
    * @param loginRequest 登入請求 DTO
-   * @return 登入響應 (AuthenticationResponse，包含 JWT Token)
+   * @return 登入響應 (AuthenticationResponse：JWT Token 與 isProfileCompleted)
    */
   @PostMapping("/login")
   public ResponseEntity<?> loginUser(@Valid @RequestBody LoginRequest loginRequest,
@@ -113,8 +112,11 @@ public class AuthController {
       return errorResponse(HttpStatus.UNAUTHORIZED, "電子郵件或密碼錯誤。");
     }
 
-    final UserDetails userDetails = (UserDetails) authentication.getPrincipal();
-    return ResponseEntity.ok(new AuthenticationResponse(jwtUtil.generateToken(userDetails)));
+    // ApplicationConfig 的 UserDetailsService 回傳的就是 User 實體
+    final User user = (User) authentication.getPrincipal();
+    return ResponseEntity.ok(new AuthenticationResponse(
+            jwtUtil.generateToken(user),
+            Boolean.TRUE.equals(user.getIsProfileCompleted())));
   }
 
   private static ResponseEntity<Map<String, String>> errorResponse(HttpStatus status, String message) {

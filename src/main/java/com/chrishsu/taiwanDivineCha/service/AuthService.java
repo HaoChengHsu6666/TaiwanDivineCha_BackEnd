@@ -9,9 +9,6 @@ public interface AuthService {
     // 註冊新用戶
     UserDto registerUser(RegisterRequest registerRequest); // 返回 UserDto 而不是 User 實體
 
-    // 用戶登入
-    LoginResponse loginUser(LoginRequest loginRequest);
-
     // 忘記密碼 - 生成 token 並發送郵件
     void createPasswordResetTokenForUser(String email);
 
