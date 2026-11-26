@@ -3,6 +3,7 @@ package com.chrishsu.taiwanDivineCha.config;
 import com.chrishsu.taiwanDivineCha.service.AuthService;
 import com.chrishsu.taiwanDivineCha.service.CartService;
 import com.chrishsu.taiwanDivineCha.service.ContactUsService;
+import com.chrishsu.taiwanDivineCha.service.OrderService;
 import com.chrishsu.taiwanDivineCha.service.ProductService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,6 +46,8 @@ class SecurityConfigTest {
     private ContactUsService contactUsService;
     @MockBean
     private CartService cartService;
+    @MockBean
+    private OrderService orderService;
 
     /** 通過 Security：狀態碼不是 401/403 (可能是 200/201/400/404，取決於業務邏輯)。 */
     private static ResultMatcher passesSecurity() {
@@ -113,6 +116,7 @@ class SecurityConfigTest {
         mockMvc.perform(get("/api/auth/profile")).andExpect(status().isUnauthorized());
         mockMvc.perform(json(post("/api/cart/items"), "{}")).andExpect(status().isUnauthorized());
         mockMvc.perform(json(post("/api/orders"), "{}")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/orders/20261126000001")).andExpect(status().isUnauthorized());
     }
 
     // --- CORS origin comes from app.frontend.url ---

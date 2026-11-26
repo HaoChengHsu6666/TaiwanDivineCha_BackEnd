@@ -12,6 +12,7 @@ import com.chrishsu.taiwanDivineCha.repository.CartItemRepository;
 import com.chrishsu.taiwanDivineCha.repository.CartRepository;
 import com.chrishsu.taiwanDivineCha.repository.ProductRepository;
 import com.chrishsu.taiwanDivineCha.service.CartService;
+import com.chrishsu.taiwanDivineCha.util.WeightPricing;
 import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -122,14 +123,8 @@ public class CartServiceImpl implements CartService {
             Product product = cartItem.getProduct();
             CartItemDto dto = new CartItemDto();
 
-            double priceMultiplier = 1.0;
-            if (cartItem.getWeight() == 300) { // 半斤
-                priceMultiplier = 0.5;
-            } else if (cartItem.getWeight() == 150) { // 四兩
-                priceMultiplier = 0.25;
-            }
-
-            int adjustedPrice = (int) Math.round(product.getPrice() * priceMultiplier);
+            // 與訂單共用同一套重量換算，結帳金額才會與購物車一致
+            int adjustedPrice = WeightPricing.unitPrice(product.getPrice(), cartItem.getWeight());
 
             dto.setProductId(product.getId());
             dto.setProductName(product.getName());
