@@ -86,6 +86,27 @@ public class Order {
     @Column(name = "total_amount", nullable = false)
     private Integer totalAmount;
 
+    /** 物流單號 (出貨時由後台填寫)。 */
+    @Column(name = "tracking_number", length = 50)
+    private String trackingNumber;
+
+    /** 取消原因 (顧客看得到，例如「逾期未付款，系統自動取消」)。 */
+    @Column(name = "cancel_reason", length = 200)
+    private String cancelReason;
+
+    // 各狀態的時間點，由 OrderStatusService 設定；詳細異動紀錄在 order_status_history
+    @Column(name = "paid_at")
+    private LocalDateTime paidAt;
+
+    @Column(name = "shipped_at")
+    private LocalDateTime shippedAt;
+
+    @Column(name = "completed_at")
+    private LocalDateTime completedAt;
+
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
+
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("orderItemId")
     @EqualsAndHashCode.Exclude

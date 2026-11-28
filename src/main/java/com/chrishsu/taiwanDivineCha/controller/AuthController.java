@@ -116,7 +116,8 @@ public class AuthController {
     final User user = (User) authentication.getPrincipal();
     return ResponseEntity.ok(new AuthenticationResponse(
             jwtUtil.generateToken(user),
-            Boolean.TRUE.equals(user.getIsProfileCompleted())));
+            Boolean.TRUE.equals(user.getIsProfileCompleted()),
+            user.getRole()));
   }
 
   private static ResponseEntity<Map<String, String>> errorResponse(HttpStatus status, String message) {

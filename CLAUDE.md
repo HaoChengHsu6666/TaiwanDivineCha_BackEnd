@@ -17,21 +17,25 @@ mvn test                     # run all tests
 mvn test -Dtest=ClassName#methodName   # run one test
 ```
 
-**Configuration / secrets:** `application.properties` holds no secrets, only `${ENV_VAR}` placeholders. It also imports `./.env` (`spring.config.import=optional:file:.env[.properties]`), so for local runs copy `.env.example` → `.env` (git-ignored) in the backend root. Real environment variables override `.env`. Required, with no default: `DB_PASSWORD`, `GMAIL_USERNAME`, `GMAIL_APP_PASSWORD`, `JWT_SECRET`. `JWT_SECRET` must be **Base64** and at least 256 bits, because `JwtUtil` Base64-decodes it (`openssl rand -base64 64`). The optional ones and their defaults are listed in `.env.example`. Never put real values back into `application.properties`.
+**Configuration / secrets:** `application.properties` holds no secrets, only `${ENV_VAR}` placeholders. It also imports `./.env` (`spring.config.import=optional:file:.env[.properties]`), so for local runs copy `.env.example` → `.env` (git-ignored) in the backend root. Real environment variables override `.env`. Required, with no default: `DB_PASSWORD`, `GMAIL_USERNAME`, `GMAIL_APP_PASSWORD`, `JWT_SECRET`. `JWT_SECRET` must be **Base64** and at least 256 bits, because `JwtUtil` Base64-decodes it (`openssl rand -base64 64`). The optional ones and their defaults are listed in `.env.example` (including `ORDER_UNPAID_EXPIRY_DAYS`, `ORDER_EXPIRY_JOB_ENABLED` and `ORDER_EXPIRY_CRON` for the unpaid-order job). Never put real values back into `application.properties`.
 
 Runtime dependencies that must be running locally:
 - MySQL (`DB_HOST`:`DB_PORT`, default `localhost:3306`), database `taiwan_divine_cha`
 - Redis (default `localhost:6379`; stores login captchas under `captcha:<id>` keys)
 - Gmail SMTP: `spring.mail.test-connection=true`, so startup fails if SMTP is unreachable or the credentials are wrong. The email sender address is `spring.mail.username`.
 
-**Tests** (JUnit 5, `spring-boot-starter-test`, H2 test-scoped). `src/test/resources/application.properties` **replaces** the main properties file on the test classpath, so any new property the app needs at startup must be added there too. It defines H2 (`MODE=MySQL`), a dummy `jwt.secret`, `app.frontend.*`, and mail with `test-connection=false`. Redis is configured but never contacted unless a test exercises captcha logic.
+**Tests** (JUnit 5, `spring-boot-starter-test`, H2 test-scoped). `src/test/resources/application.properties` **replaces** the main properties file on the test classpath, so any new property the app needs at startup must be added there too. It defines H2 (`MODE=MySQL`), a dummy `jwt.secret`, `app.frontend.*`, mail with `test-connection=false`, and `app.orders.expiry-job.enabled=false` (no scheduler in tests). Redis is configured but never contacted unless a test exercises captcha logic.
 - `SecurityConfigTest`: `@SpringBootTest` + MockMvc with all services `@MockBean`'d. It asserts each route rule and CORS. Unauthenticated requests get **401** (`HttpStatusEntryPoint`); authenticated but under-privileged requests get **403**. Update this test whenever you change `SecurityConfig`.
 - `security/AuthFlowTest`: real users in H2 and the real filter chain (only captcha validation is mocked). It covers login status codes and messages, and expired/malformed/orphaned JWTs on protected, public and login endpoints, plus `validate-token`. Protected-endpoint checks use `GET /api/cart`, which creates a cart row, so delete carts before users in cleanup.
 - `service/RegistrationRecoveryTest`: resending verification email for unverified accounts (register, forgot-password, cooldown, old link invalidated) and log hygiene via `OutputCaptureExtension`. `EmailService` is `@MockBean`.
-- `controller/ProfileControllerTest`: `GET`/`PUT /api/auth/profile` with a real JWT. It checks that `isProfileCompleted` is derived from the name, and that a client-sent value is ignored.
+- `controller/ProfileControllerTest`: `GET`/`PUT /api/auth/profile` with a real JWT. It checks that `isProfileCompleted` is derived from the name, that a client-sent value is ignored, and that `role` is returned but can't be changed through `PUT`.
 - `controller/ResetPasswordControllerTest`: covers the password rule on `POST /reset-password` (an invalid password returns 400 `{message}` and does not consume the token), plus the Chinese token-error messages.
 - `constant/PasswordPolicyTest`: a plain unit test listing valid and invalid password examples.
-- `controller/OrderControllerTest`: the real cart → order flow. It checks server-side pricing (a client `totalAmount` or card fields are ignored), the stock decrement, that the cart is cleared, a full rollback when stock runs out (409), Chinese validation messages, that a double submit creates one order, and that only the owner can GET an order. It deletes orders → carts → users after **each** test, because other test classes `deleteAll()` users and a leftover order would break them on the foreign key.
+- `controller/OrderControllerTest`: the real cart → order flow. It checks server-side pricing (a client `totalAmount` or card fields are ignored), the stock decrement, that the cart is cleared, a full rollback when stock runs out (409), Chinese validation messages, that a double submit creates one order, and that only the owner can GET an order. It deletes orders → carts → users after **each** test, because other test classes `deleteAll()` users and a leftover order would break them on the foreign key. It also covers `GET /api/orders` (own orders only, newest first) and `paymentDeadline`.
+- `controller/AdminOrderControllerTest`: `/api/admin/orders` with real ADMIN and USER JWTs. It covers 401/403, the full 宅配 flow (paid → shipped with a tracking number → completed) and the 超商 flow (completing marks it paid), 409 on a disallowed change, timestamps and history rows, a cancel requiring a reason and restoring stock exactly once (including two concurrent cancels), and search filters, sorting and paging.
+- `service/OrderExpiryServiceTest`: backdates `created_date` via `JdbcTemplate`. It checks that only overdue unpaid ATM orders are cancelled (with stock restored and a `SYSTEM` history row), and that running it again changes nothing.
+- `util/OrderTransitionsTest`: the status-flow table (allowed actions per delivery method and status).
+- `support/OrderFixtures`: shared helper for order tests (users with a role, products, cart + `POST /api/orders`, and cleanup in FK order).
 - `controller/ContactUsControllerTest`: DTO validation messages, and that a client-supplied `id` can't overwrite an existing row.
 - `UserTest`: role → authority mapping. `TaiwanDivineChaApplicationTests`: context load.
 
@@ -41,12 +45,13 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 
 **Auth flow (stateless JWT):**
 - `config/ApplicationConfig` defines the `UserDetailsService` (looks up by **email**), BCrypt encoder, and `DaoAuthenticationProvider`.
-- `model/User` implements `UserDetails` directly. `getUsername()` returns the email, and `isEnabled()` returns `isEmailVerified`, so unverified users can't authenticate. `getAuthorities()` returns `ROLE_<role>` from the `role` column (`constant/Role`: `USER` default, `ADMIN`). Admins are promoted manually: `UPDATE users SET role='ADMIN' WHERE email=...`. Roles are read from the DB on every request (the filter reloads the user), not from the JWT.
+- `model/User` implements `UserDetails` directly. `getUsername()` returns the email, and `isEnabled()` returns `isEmailVerified`, so unverified users can't authenticate. `getAuthorities()` returns `ROLE_<role>` from the `role` column (`constant/Role`: `USER` default, `ADMIN`). Admins are promoted manually: `UPDATE users SET role='ADMIN' WHERE email=...`. Roles are read from the DB on every request (the filter reloads the user), not from the JWT. The login response and `GET /api/auth/profile` also return `role`, but only so the frontend can show the admin link; `PUT /profile` ignores it.
 - `security/JwtAuthenticationFilter` reads `Authorization: Bearer <token>`, validates it via `security/JwtUtil` (secret/expiry from `jwt.secret`, `jwt.expiration.ms`), and sets the SecurityContext. An expired, malformed or badly signed token, or one for a deleted or unverified user, is **ignored** rather than thrown: the request continues unauthenticated, so public endpoints still work and protected ones return 401.
 - Controllers get the current user via `@AuthenticationPrincipal User user`.
 - `config/SecurityConfig` holds the route rules and the **only** CORS config. Don't add `@CrossOrigin` to controllers.
   - Public: `/api/auth/` `login`, `register`, `validate-token`, `captcha`, `check-email`, `forgot-password`, `reset-password` and `validate-reset-token`, plus `/api/contactUs`, `/error`, and **GET only** on `/api/products/**` and `/api/categories/**`.
   - Product/category POST/PUT/DELETE require `ROLE_ADMIN`.
+  - `/api/admin/**` (back office) requires `ROLE_ADMIN`.
   - **Everything else requires a JWT**, so a new public endpoint must be added to this list.
 - **Registration / email verification:** there is no `verify-email` endpoint, by design.
   - `POST /register` creates an unverified user with no password and stores an `emailVerificationToken` (24h). An already **verified** email → 409.
@@ -58,7 +63,7 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 - `POST /validate-token` is public and returns `{isValid: <principal != null>}`, so it reflects whether the request's JWT is valid.
 - **Login errors** (`AuthController.login`): wrong captcha → 401; wrong password or unknown email → 401 with one shared message; unverified email (`DisabledException`) → 403. Bodies are `{message}` in Chinese. Catch Spring's `org.springframework.security.authentication` exceptions here. (A custom `BadCredentialsException` and a duplicate, unused `AuthService.loginUser` once caused every wrong password to be a 500 and hid `isProfileCompleted` from the real login response. Both have been removed. Keep a single login path in `AuthController`.)
 - Login requires a captcha. `GET /api/auth/captcha` generates it and stores it in Redis, and login verifies it.
-- **First-login profile:** a successful login returns `AuthenticationResponse {token, isProfileCompleted}`. When it is `false`, the frontend sends the user to the personal center to enter a name. The server alone derives `isProfileCompleted` in `PUT /api/auth/profile`: true iff the trimmed name is non-blank, a blank name is stored as `null`, and any client-sent value is ignored.
+- **First-login profile:** a successful login returns `AuthenticationResponse {token, isProfileCompleted, role}`. When it is `false`, the frontend sends the user to the personal center to enter a name. The server alone derives `isProfileCompleted` in `PUT /api/auth/profile`: true iff the trimmed name is non-blank, a blank name is stored as `null`, and any client-sent value is ignored.
 
 **Cart pricing by weight:** `Product.price` is the price for one 斤 (600g). Cart items are keyed by `(cart, product, weight)`. `util/WeightPricing` scales price by weight: 300 → ×0.5 (半斤), 150 → ×0.25 (四兩), otherwise ×1. Both `CartServiceImpl` and `OrderServiceImpl` use it, so the checkout total always equals the cart total. Orders reject weights other than 600/300/150. Keep this in sync if weights change.
 
@@ -66,9 +71,25 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 
 **Orders** (`OrderController` → `OrderServiceImpl`, entities `Order` → table `orders`, `OrderItem` → `order_items`; reference DDL in `resources/sql/order*.sql`):
 - `POST /api/orders` builds the order from the user's **server-side cart**. The request (`CreateOrderRequest`) carries only recipient, shipping and payment info; prices and totals never come from the client. In one transaction it locks the cart row (`CartRepository.findByUserForUpdate`, so a double submit sees an empty cart → 400), decrements stock with a conditional `UPDATE ... WHERE stock >= :qty` (`ProductRepository.decreaseStock`; 0 rows → 409, and the whole order rolls back), snapshots name, image and unit price into `order_items` (no FK to `products`), and clears the cart. It returns 201 with `OrderDto`.
-- `GET /api/orders/{orderNumber}` returns only the caller's own order; any other order → 404.
+- `GET /api/orders/{orderNumber}` returns only the caller's own order; any other order → 404. `GET /api/orders` lists the caller's orders, newest first, with items (`@EntityGraph`).
 - **Offline payment only.** `HOME_DELIVERY` requires `ATM_TRANSFER`, a delivery address and `atmAccountLast5`. `STORE_PICKUP` requires `PAY_AT_PICKUP` and a pickup store (id, name, address). Fields for the other method are dropped. The server must **never** accept card numbers or full bank account numbers. Credit card must come later through a payment gateway's hosted page (e.g. ECPay).
-- New orders are always `PENDING_PAYMENT`. Nothing changes the status yet (no admin or payment callback). Order numbers are `yyyyMMdd` (Taipei time) + 6 random digits, unique.
+- Order numbers are `yyyyMMdd` (Taipei time) + 6 random digits, unique. New orders start at `PENDING_PAYMENT` with a `CUSTOMER` history row.
+- **Status flow:** `util/OrderTransitions` is the only rule source.
+  - 宅配 + ATM: `PENDING_PAYMENT → PAID → SHIPPED → COMPLETED`.
+  - 超商取貨: `PENDING_PAYMENT → SHIPPED → COMPLETED`; completing sets `paidAt`.
+  - Cancel is allowed while pending or paid, and for 超商 also after shipping (an unclaimed parcel is returned). A shipped 宅配 order can't be cancelled.
+- **Every status change goes through `OrderStatusService.apply()`:** the admin API, the expiry job, and later the gateway callback (which should call `MARK_PAID`). It:
+  - locks the order row (`findByOrderNumberForUpdate`);
+  - returns 409 on a disallowed action, 400 when SHIP has no tracking number, and 400 when CANCEL has no reason (the reason is shown to the customer as `cancelReason`);
+  - sets `paidAt`/`shippedAt`/`completedAt`/`cancelledAt`;
+  - restores stock on cancel (`ProductRepository.increaseStock`);
+  - writes an `order_status_history` row (actor `CUSTOMER`/`ADMIN`/`SYSTEM`, with an FK `ON DELETE CASCADE` to `orders`).
+  Never change `Order.status` anywhere else.
+- **Unpaid expiry:** `job/OrderExpiryJob` (cron `app.orders.expiry-job.cron`, default hourly, Taipei time) calls `OrderExpiryService`. It cancels `PENDING_PAYMENT` + `ATM_TRANSFER` orders older than `app.orders.unpaid-expiry-days` (default 3), one transaction per order. 超商 orders never expire. `config/OrderPolicy` holds the day count; `OrderDto.paymentDeadline` uses the same value, so the customer sees the real deadline.
+- **Back office API** (`AdminOrderController` → `AdminOrderServiceImpl`):
+  - `GET /api/admin/orders` filters by `status`, `deliveryMethod`, `q` (order number, recipient name or phone; `%`/`_` are escaped), `from`/`to` (ISO dates), and pages with `page` (0-based) / `size` (max 100). It returns `PageResponse` sorted newest first.
+  - `GET /api/admin/orders/{n}` returns `AdminOrderDetailDto`: the order, member, history and `allowedActions`.
+  - `POST /api/admin/orders/{n}/actions` takes `{action, trackingNumber?, note?}`.
 - Enum columns use `@JdbcTypeCode(SqlTypes.VARCHAR)`. Without it, Hibernate 6 creates MySQL `ENUM(...)` columns, and `ddl-auto=update` won't widen them when a new enum value is added.
 - The rules are mirrored in frontend `core/validators/order-rules.ts` (mobile `^09\d{8}$`, last-5 `^\d{5}$`, lengths), so change both.
 
@@ -76,6 +97,6 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 
 **Contact form:** `POST /api/contactUs` binds `dto/ContactUsRequest` (validated, with Chinese messages; lengths follow `sql/contact_us.sql`), never the `ContactUs` entity, so clients can't set `id` and overwrite rows. Responses are `ApiResponse {success, message}`, including the 400 validation errors.
 
-**Error handling:** there is no global `@ControllerAdvice`. `AuthController`, `ContactUsController` and `OrderController` each have local `@ExceptionHandler`s for validation errors. `OrderController` also maps `ResponseStatusException` (its reason) and unreadable JSON or an unknown enum value to `{message}`. `AuthController` returns 400 `{message: <first error>, errors: {field: message}}`, and the frontend shows `message`. Keep user-facing messages in Chinese. Custom exceptions live in `exception/`.
+**Error handling:** there is no global `@ControllerAdvice`. `AuthController` and `ContactUsController` each have local `@ExceptionHandler`s for validation errors. `controller/OrderApiExceptionHandler` (`@RestControllerAdvice` scoped to `OrderController` and `AdminOrderController`) maps validation errors, `ResponseStatusException` (its reason), unreadable JSON or an unknown enum, and bad query-parameter types to `{message}`. `AuthController` returns 400 `{message: <first error>, errors: {field: message}}`, and the frontend shows `message`. Keep user-facing messages in Chinese. Custom exceptions live in `exception/`.
 
 **Logging:** use Lombok `@Slf4j`, never `System.out`/`System.err`. Never log tokens (JWT, verification, reset), captcha text, passwords, email addresses, or whole request DTOs (orders contain recipient personal data); log the user id instead. `RegistrationRecoveryTest` asserts some of this. SQL and Spring Security debug logging are off by default; turn them on with `SHOW_SQL=true` / `SECURITY_LOG_LEVEL=DEBUG` in `.env`.

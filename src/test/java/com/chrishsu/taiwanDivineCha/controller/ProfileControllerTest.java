@@ -1,5 +1,6 @@
 package com.chrishsu.taiwanDivineCha.controller;
 
+import com.chrishsu.taiwanDivineCha.constant.Role;
 import com.chrishsu.taiwanDivineCha.model.User;
 import com.chrishsu.taiwanDivineCha.repository.CartRepository;
 import com.chrishsu.taiwanDivineCha.repository.UserRepository;
@@ -67,7 +68,8 @@ class ProfileControllerTest {
         mockMvc.perform(get("/api/auth/profile").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value(EMAIL))
-                .andExpect(jsonPath("$.isProfileCompleted").value(false));
+                .andExpect(jsonPath("$.isProfileCompleted").value(false))
+                .andExpect(jsonPath("$.role").value("USER"));
     }
 
     @Test
@@ -99,6 +101,15 @@ class ProfileControllerTest {
         mockMvc.perform(updateProfile("{\"name\":\"\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.isProfileCompleted").value(false));
+    }
+
+    @Test
+    void roleCannotBeChangedThroughProfileUpdate() throws Exception {
+        mockMvc.perform(updateProfile("{\"name\":\"王小明\",\"role\":\"ADMIN\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("USER"));
+
+        assertThat(reload().getRole()).isEqualTo(Role.USER);
     }
 
     @Test

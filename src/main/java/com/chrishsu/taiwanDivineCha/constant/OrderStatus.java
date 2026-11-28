@@ -1,10 +1,23 @@
 package com.chrishsu.taiwanDivineCha.constant;
 
-/** 訂單狀態。目前建立訂單一律為 PENDING_PAYMENT，其餘狀態留待後台 / 金流串接時使用。 */
+/**
+ * 訂單狀態。可執行的狀態變更定義在 util/OrderTransitions。
+ * JSON 輸出的是列舉名稱；label 只用於後端產生的中文訊息 (前端有自己的標籤表)。
+ */
 public enum OrderStatus {
-    PENDING_PAYMENT, // 待付款 (ATM 轉帳待入帳、超商取貨付款待取貨)
-    PAID,            // 已付款
-    SHIPPED,         // 已出貨
-    COMPLETED,       // 已完成
-    CANCELLED        // 已取消
+    PENDING_PAYMENT("待付款"), // ATM 轉帳待入帳；超商取貨待出貨 (取貨時付款)
+    PAID("已付款"),
+    SHIPPED("已出貨"),
+    COMPLETED("已完成"),
+    CANCELLED("已取消");
+
+    private final String label;
+
+    OrderStatus(String label) {
+        this.label = label;
+    }
+
+    public String getLabel() {
+        return label;
+    }
 }

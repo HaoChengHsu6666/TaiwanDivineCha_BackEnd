@@ -385,6 +385,7 @@ public class AuthServiceImpl implements AuthService {
     userProfileDto.setMobile(user.getMobile());
     userProfileDto.setBirth(user.getBirth());
     userProfileDto.setIsProfileCompleted(user.getIsProfileCompleted());
+    userProfileDto.setRole(user.getRole());
     return userProfileDto;
   }
 
@@ -418,6 +419,7 @@ public class AuthServiceImpl implements AuthService {
     updatedUserProfileDto.setMobile(updatedUser.getMobile());
     updatedUserProfileDto.setBirth(updatedUser.getBirth());
     updatedUserProfileDto.setIsProfileCompleted(updatedUser.getIsProfileCompleted());
+    updatedUserProfileDto.setRole(updatedUser.getRole()); // 只回傳，不採用請求中的 role
     return updatedUserProfileDto;
   }
 }

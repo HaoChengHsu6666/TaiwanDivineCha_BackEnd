@@ -1,5 +1,6 @@
 package com.chrishsu.taiwanDivineCha.config;
 
+import com.chrishsu.taiwanDivineCha.service.AdminOrderService;
 import com.chrishsu.taiwanDivineCha.service.AuthService;
 import com.chrishsu.taiwanDivineCha.service.CartService;
 import com.chrishsu.taiwanDivineCha.service.ContactUsService;
@@ -48,6 +49,8 @@ class SecurityConfigTest {
     private CartService cartService;
     @MockBean
     private OrderService orderService;
+    @MockBean
+    private AdminOrderService adminOrderService;
 
     /** 通過 Security：狀態碼不是 401/403 (可能是 200/201/400/404，取決於業務邏輯)。 */
     private static ResultMatcher passesSecurity() {
@@ -117,6 +120,31 @@ class SecurityConfigTest {
         mockMvc.perform(json(post("/api/cart/items"), "{}")).andExpect(status().isUnauthorized());
         mockMvc.perform(json(post("/api/orders"), "{}")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/orders/20261126000001")).andExpect(status().isUnauthorized());
+    }
+
+    // --- Admin back office: ADMIN only ---
+
+    @Test
+    void adminEndpointsRejectAnonymous() throws Exception {
+        mockMvc.perform(get("/api/admin/orders")).andExpect(status().isUnauthorized());
+        mockMvc.perform(json(post("/api/admin/orders/20261126000001/actions"), "{\"action\":\"MARK_PAID\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    void adminEndpointsRejectRegularUser() throws Exception {
+        mockMvc.perform(get("/api/admin/orders")).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/admin/orders/20261126000001")).andExpect(status().isForbidden());
+        mockMvc.perform(json(post("/api/admin/orders/20261126000001/actions"), "{\"action\":\"MARK_PAID\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void adminEndpointsAllowAdmin() throws Exception {
+        mockMvc.perform(get("/api/admin/orders")).andExpect(passesSecurity());
+        mockMvc.perform(get("/api/admin/orders/20261126000001")).andExpect(passesSecurity());
     }
 
     // --- CORS origin comes from app.frontend.url ---

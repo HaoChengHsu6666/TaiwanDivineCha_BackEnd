@@ -56,6 +56,8 @@ public class SecurityConfig {
                         // --- 商品/分類：僅 GET 公開，新增/修改/刪除需 ADMIN ---
                         .requestMatchers(HttpMethod.GET, "/api/products/**", "/api/categories/**").permitAll()
                         .requestMatchers("/api/products/**", "/api/categories/**").hasRole(Role.ADMIN.name())
+                        // --- 後台管理 (訂單等)：僅 ADMIN ---
+                        .requestMatchers("/api/admin/**").hasRole(Role.ADMIN.name())
                         // --- 其他所有請求都需要認證 ---
                         .anyRequest().authenticated()
                 )

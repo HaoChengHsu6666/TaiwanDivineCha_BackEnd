@@ -34,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -155,6 +156,7 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.recipientName").value("王小明"))
                 .andExpect(jsonPath("$.deliveryAddress").value("台北市信義區市府路1號"))
                 .andExpect(jsonPath("$.atmAccountLast5").value("12345"))
+                .andExpect(jsonPath("$.paymentDeadline", notNullValue())) // ATM 轉帳有付款期限
                 .andExpect(jsonPath("$.pickupStoreName", nullValue()))
                 .andExpect(jsonPath("$.notes", nullValue()))
                 .andExpect(jsonPath("$.items", hasSize(2)))
@@ -187,7 +189,8 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.totalAmount").value(250))
                 .andExpect(jsonPath("$.pickupStoreName").value("7-ELEVEN 台北門市"))
                 .andExpect(jsonPath("$.deliveryAddress", nullValue()))
-                .andExpect(jsonPath("$.atmAccountLast5", nullValue()));
+                .andExpect(jsonPath("$.atmAccountLast5", nullValue()))
+                .andExpect(jsonPath("$.paymentDeadline", nullValue())); // 取貨付款沒有轉帳期限
     }
 
     @Test
@@ -271,6 +274,28 @@ class OrderControllerTest {
         }
         assertThat(orderRepository.count()).isEqualTo(1);
         assertThat(stockOf(OOLONG)).isEqualTo(9);
+    }
+
+    @Test
+    void myOrdersListsOnlyOwnOrdersNewestFirst() throws Exception {
+        addToCart(buyerToken, OOLONG, 1, 600);
+        String first = JsonPath.read(mockMvc.perform(placeOrder(buyerToken, HOME_DELIVERY_ORDER))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.orderNumber");
+        addToCart(buyerToken, GREEN, 1, 150);
+        String second = JsonPath.read(mockMvc.perform(placeOrder(buyerToken, STORE_PICKUP_ORDER))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString(), "$.orderNumber");
+        addToCart(otherToken, OOLONG, 1, 600);
+        mockMvc.perform(placeOrder(otherToken, HOME_DELIVERY_ORDER)).andExpect(status().isCreated());
+
+        mockMvc.perform(authed(get("/api/orders"), buyerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].orderNumber").value(second))
+                .andExpect(jsonPath("$[0].items", hasSize(1)))
+                .andExpect(jsonPath("$[0].items[0].productName").value("測試綠茶"))
+                .andExpect(jsonPath("$[1].orderNumber").value(first))
+                .andExpect(jsonPath("$[1].status").value("PENDING_PAYMENT"));
+        mockMvc.perform(get("/api/orders")).andExpect(status().isUnauthorized());
     }
 
     @Test

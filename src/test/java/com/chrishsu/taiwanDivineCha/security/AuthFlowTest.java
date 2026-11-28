@@ -115,7 +115,8 @@ class AuthFlowTest {
         mockMvc.perform(login(VERIFIED_EMAIL, PASSWORD, GOOD_CAPTCHA))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token", not(emptyOrNullString())))
-                .andExpect(jsonPath("$.isProfileCompleted").value(false)); // 尚未填姓名 → 前端導向個人中心
+                .andExpect(jsonPath("$.isProfileCompleted").value(false)) // 尚未填姓名 → 前端導向個人中心
+                .andExpect(jsonPath("$.role").value("USER")); // 前端據此決定是否顯示後台入口
     }
 
     @Test

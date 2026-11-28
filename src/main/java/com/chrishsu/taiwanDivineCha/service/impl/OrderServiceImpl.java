@@ -1,18 +1,22 @@
 package com.chrishsu.taiwanDivineCha.service.impl;
 
 import com.chrishsu.taiwanDivineCha.constant.DeliveryMethod;
+import com.chrishsu.taiwanDivineCha.constant.OrderActorType;
 import com.chrishsu.taiwanDivineCha.constant.OrderStatus;
 import com.chrishsu.taiwanDivineCha.constant.PaymentMethod;
 import com.chrishsu.taiwanDivineCha.dto.CreateOrderRequest;
 import com.chrishsu.taiwanDivineCha.dto.OrderDto;
 import com.chrishsu.taiwanDivineCha.model.Cart;
 import com.chrishsu.taiwanDivineCha.model.CartItem;
+import com.chrishsu.taiwanDivineCha.mapper.OrderMapper;
 import com.chrishsu.taiwanDivineCha.model.Order;
 import com.chrishsu.taiwanDivineCha.model.OrderItem;
+import com.chrishsu.taiwanDivineCha.model.OrderStatusHistory;
 import com.chrishsu.taiwanDivineCha.model.Product;
 import com.chrishsu.taiwanDivineCha.model.User;
 import com.chrishsu.taiwanDivineCha.repository.CartRepository;
 import com.chrishsu.taiwanDivineCha.repository.OrderRepository;
+import com.chrishsu.taiwanDivineCha.repository.OrderStatusHistoryRepository;
 import com.chrishsu.taiwanDivineCha.repository.ProductRepository;
 import com.chrishsu.taiwanDivineCha.service.OrderService;
 import com.chrishsu.taiwanDivineCha.util.WeightPricing;
@@ -28,6 +32,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 
 @Slf4j
 @Service
@@ -40,6 +45,8 @@ public class OrderServiceImpl implements OrderService {
     private final OrderRepository orderRepository;
     private final CartRepository cartRepository;
     private final ProductRepository productRepository;
+    private final OrderStatusHistoryRepository historyRepository;
+    private final OrderMapper orderMapper;
     private final SecureRandom random = new SecureRandom();
 
     @Override
@@ -88,21 +95,37 @@ public class OrderServiceImpl implements OrderService {
         order.setOrderNumber(generateOrderNumber());
         Order saved = orderRepository.save(order);
 
+        OrderStatusHistory created = new OrderStatusHistory();
+        created.setOrder(saved);
+        created.setToStatus(OrderStatus.PENDING_PAYMENT);
+        created.setActorType(OrderActorType.CUSTOMER);
+        created.setActor(user);
+        created.setNote("建立訂單");
+        historyRepository.save(created);
+
         cart.getCartItems().clear(); // orphanRemoval：交易提交時刪除購物車項目
 
         // 不記收件人個資，只記使用者 id 與訂單摘要
         log.info("Order {} created by user {}: {} items, total {}, {} / {}",
                 saved.getOrderNumber(), user.getUserId(), saved.getItems().size(), total,
                 saved.getDeliveryMethod(), saved.getPaymentMethod());
-        return toDto(saved);
+        return orderMapper.toDto(saved);
     }
 
     @Override
     @Transactional(readOnly = true)
     public OrderDto getOrder(User user, String orderNumber) {
         return orderRepository.findByOrderNumberAndUser(orderNumber, user)
-                .map(this::toDto)
+                .map(orderMapper::toDto)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到這筆訂單。"));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<OrderDto> getMyOrders(User user) {
+        return orderRepository.findByUserOrderByCreatedDateDescOrderIdDesc(user).stream()
+                .map(orderMapper::toDto)
+                .toList();
     }
 
     /** 依寄貨方式檢查必填欄位與付款方式組合，只保留該寄貨方式用得到的欄位。 */
@@ -151,36 +174,6 @@ public class OrderServiceImpl implements OrderService {
             }
         }
         throw new IllegalStateException("Could not generate a unique order number");
-    }
-
-    private OrderDto toDto(Order order) {
-        OrderDto dto = new OrderDto();
-        dto.setOrderNumber(order.getOrderNumber());
-        dto.setStatus(order.getStatus());
-        dto.setDeliveryMethod(order.getDeliveryMethod());
-        dto.setPaymentMethod(order.getPaymentMethod());
-        dto.setRecipientName(order.getRecipientName());
-        dto.setRecipientEmail(order.getRecipientEmail());
-        dto.setRecipientPhone(order.getRecipientPhone());
-        dto.setDeliveryAddress(order.getDeliveryAddress());
-        dto.setPickupStoreName(order.getPickupStoreName());
-        dto.setPickupStoreAddress(order.getPickupStoreAddress());
-        dto.setNotes(order.getNotes());
-        dto.setAtmAccountLast5(order.getAtmAccountLast5());
-        dto.setTotalAmount(order.getTotalAmount());
-        dto.setCreatedDate(order.getCreatedDate());
-        dto.setItems(order.getItems().stream().map(item -> {
-            OrderDto.Item itemDto = new OrderDto.Item();
-            itemDto.setProductId(item.getProductId());
-            itemDto.setProductName(item.getProductName());
-            itemDto.setImageUrl(item.getImageUrl());
-            itemDto.setWeight(item.getWeight());
-            itemDto.setUnitPrice(item.getUnitPrice());
-            itemDto.setQuantity(item.getQuantity());
-            itemDto.setSubtotal(item.getSubtotal());
-            return itemDto;
-        }).toList());
-        return dto;
     }
 
     private static String trimToNull(String value) {

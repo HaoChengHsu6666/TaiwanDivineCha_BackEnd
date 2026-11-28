@@ -41,6 +41,11 @@ public interface ProductRepository extends JpaRepository<Product, String> {
             + "where p.id = :id and p.stock >= :quantity")
     int decreaseStock(@Param("id") String id, @Param("quantity") int quantity, @Param("now") LocalDateTime now);
 
+    /** 取消訂單時回補庫存。商品已不存在時回傳 0 (由呼叫端記錄)。 */
+    @Modifying
+    @Query("update Product p set p.stock = p.stock + :quantity, p.lastModifiedDate = :now where p.id = :id")
+    int increaseStock(@Param("id") String id, @Param("quantity") int quantity, @Param("now") LocalDateTime now);
+
     // 根據您前端的 `id` 是 `string` 類型，我們這裡的第二個泛型參數也應為 `String`。
     // 如果您將來決定 `id` 是一個自動增長的 `Long` 類型，這裡需要改為 `JpaRepository<Product, Long>`。
 }
