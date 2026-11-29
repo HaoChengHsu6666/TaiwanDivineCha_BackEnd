@@ -50,11 +50,15 @@ public class CartServiceImpl implements CartService {
     @Transactional
     public void addToCart(User user, AddToCartRequest addToCartRequest) {
         Cart cart = getOrCreateCart(user);
-        Product product = productRepository.findById(addToCartRequest.getProductId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found"));
+        // 下架商品視同不存在 (前台也查不到)
+        Product product = productRepository.findByIdAndActiveTrue(addToCartRequest.getProductId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到此商品，可能已下架。"));
+        if (!WeightPricing.isSupported(addToCartRequest.getWeight())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "重量規格不正確，請選擇一斤、半斤或四兩。");
+        }
 
         if (product.getStock() < addToCartRequest.getQuantity()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Not enough stock");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, outOfStockMessage(product));
         }
 
         Optional<CartItem> existingCartItem = cartItemRepository.findByCartAndProductAndWeight(cart, product, addToCartRequest.getWeight());
@@ -63,7 +67,8 @@ public class CartServiceImpl implements CartService {
             CartItem cartItem = existingCartItem.get();
             int newQuantity = cartItem.getQuantity() + addToCartRequest.getQuantity();
             if (product.getStock() < newQuantity) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Not enough stock for updated quantity");
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "購物車內已有 " + cartItem.getQuantity() + " 件，" + outOfStockMessage(product));
             }
             cartItem.setQuantity(newQuantity);
             cartItemRepository.save(cartItem);
@@ -82,12 +87,12 @@ public class CartServiceImpl implements CartService {
     public void updateCartItem(User user, UpdateCartItemRequest updateCartItemRequest) {
         Cart cart = getOrCreateCart(user);
         Product product = productRepository.findById(updateCartItemRequest.getProductId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到此商品。"));
 
         Optional<CartItem> existingCartItem = cartItemRepository.findByCartAndProductAndWeight(cart, product, updateCartItemRequest.getWeight());
 
         if (existingCartItem.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cart item not found");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "購物車內沒有此商品。");
         }
 
         CartItem cartItem = existingCartItem.get();
@@ -96,8 +101,11 @@ public class CartServiceImpl implements CartService {
         if (newQuantity == 0) {
             cartItemRepository.delete(cartItem);
         } else {
+            if (!Boolean.TRUE.equals(product.getActive())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "此商品已下架，只能從購物車移除。");
+            }
             if (product.getStock() < newQuantity) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Not enough stock for updated quantity");
+                throw new ResponseStatusException(HttpStatus.CONFLICT, outOfStockMessage(product));
             }
             cartItem.setQuantity(newQuantity);
             cartItemRepository.save(cartItem);
@@ -109,9 +117,15 @@ public class CartServiceImpl implements CartService {
     public void removeCartItem(User user, String productId, Integer weight) {
         Cart cart = getOrCreateCart(user);
         Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到此商品。"));
 
         cartItemRepository.deleteByCartAndProductAndWeight(cart, product, weight);
+    }
+
+    private static String outOfStockMessage(Product product) {
+        return product.getStock() > 0
+                ? "「" + product.getName() + "」庫存不足，目前剩 " + product.getStock() + " 件。"
+                : "「" + product.getName() + "」已售完。";
     }
 
     @Override
@@ -132,6 +146,7 @@ public class CartServiceImpl implements CartService {
             dto.setCategory(product.getCategory());
             dto.setPrice(adjustedPrice);
             dto.setStock(product.getStock());
+            dto.setActive(Boolean.TRUE.equals(product.getActive())); // 已下架的項目前端提示移除，結帳會被擋下
             dto.setQuantity(cartItem.getQuantity());
             dto.setWeight(cartItem.getWeight());
             dto.setSubtotal(adjustedPrice * cartItem.getQuantity());

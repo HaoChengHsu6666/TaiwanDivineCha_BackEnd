@@ -8,13 +8,13 @@ import lombok.Data;
 @Data
 public class AddToCartRequest {
 
-    @NotBlank
+    @NotBlank(message = "缺少商品代碼。")
     private String productId;
 
-    @NotNull
-    @Min(1)
+    @NotNull(message = "請填寫數量。")
+    @Min(value = 1, message = "數量至少為 1。")
     private Integer quantity;
 
-    @NotNull
+    @NotNull(message = "請選擇重量規格。")
     private Integer weight;
 }

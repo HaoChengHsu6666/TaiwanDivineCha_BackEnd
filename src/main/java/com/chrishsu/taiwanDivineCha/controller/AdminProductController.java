@@ -1,0 +1,62 @@
+package com.chrishsu.taiwanDivineCha.controller;
+
+import com.chrishsu.taiwanDivineCha.constant.ProductCategory;
+import com.chrishsu.taiwanDivineCha.dto.ProductDto;
+import com.chrishsu.taiwanDivineCha.dto.admin.AdminProductRequest;
+import com.chrishsu.taiwanDivineCha.dto.admin.ProductActiveRequest;
+import com.chrishsu.taiwanDivineCha.dto.admin.StockAdjustmentRequest;
+import com.chrishsu.taiwanDivineCha.service.AdminProductService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.net.URI;
+import java.util.List;
+
+/**
+ * 後台商品管理 API (/api/admin/** 僅 ROLE_ADMIN)。錯誤回應由 ApiExceptionHandler 統一轉成 {message}。
+ * 沒有刪除：用下架 (PUT /{id}/active) 代替。
+ */
+@RestController
+@RequestMapping("/api/admin/products")
+@RequiredArgsConstructor
+public class AdminProductController {
+
+    private final AdminProductService adminProductService;
+
+    /** 例：GET /api/admin/products?q=烏龍&category=OOLONG_TEA&active=false */
+    @GetMapping
+    public List<ProductDto> search(@RequestParam(name = "q", required = false) String keyword,
+                                   @RequestParam(required = false) ProductCategory category,
+                                   @RequestParam(required = false) Boolean active) {
+        return adminProductService.search(keyword, category, active);
+    }
+
+    @GetMapping("/{id}")
+    public ProductDto get(@PathVariable String id) {
+        return adminProductService.get(id);
+    }
+
+    @PostMapping
+    public ResponseEntity<ProductDto> create(@Valid @RequestBody AdminProductRequest request) {
+        ProductDto created = adminProductService.create(request);
+        return ResponseEntity.created(URI.create("/api/admin/products/" + created.getId())).body(created);
+    }
+
+    @PutMapping("/{id}")
+    public ProductDto update(@PathVariable String id, @Valid @RequestBody AdminProductRequest request) {
+        return adminProductService.update(id, request);
+    }
+
+    /** 入庫 / 盤點調整：{delta: +20} 或 {delta: -3}。 */
+    @PostMapping("/{id}/stock")
+    public ProductDto adjustStock(@PathVariable String id, @Valid @RequestBody StockAdjustmentRequest request) {
+        return adminProductService.adjustStock(id, request.getDelta());
+    }
+
+    @PutMapping("/{id}/active")
+    public ProductDto setActive(@PathVariable String id, @Valid @RequestBody ProductActiveRequest request) {
+        return adminProductService.setActive(id, request.getActive());
+    }
+}

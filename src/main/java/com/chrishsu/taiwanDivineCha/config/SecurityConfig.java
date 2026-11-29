@@ -53,7 +53,7 @@ public class SecurityConfig {
                                 "/api/contactUs",
                                 "/error"
                         ).permitAll()
-                        // --- 商品/分類：僅 GET 公開，新增/修改/刪除需 ADMIN ---
+                        // --- 商品/分類：僅 GET 公開。商品管理在 /api/admin/products；此處非 GET 一律需 ADMIN (防呆) ---
                         .requestMatchers(HttpMethod.GET, "/api/products/**", "/api/categories/**").permitAll()
                         .requestMatchers("/api/products/**", "/api/categories/**").hasRole(Role.ADMIN.name())
                         // --- 後台管理 (訂單等)：僅 ADMIN ---

@@ -1,6 +1,7 @@
 package com.chrishsu.taiwanDivineCha.config;
 
 import com.chrishsu.taiwanDivineCha.service.AdminOrderService;
+import com.chrishsu.taiwanDivineCha.service.AdminProductService;
 import com.chrishsu.taiwanDivineCha.service.AuthService;
 import com.chrishsu.taiwanDivineCha.service.CartService;
 import com.chrishsu.taiwanDivineCha.service.ContactUsService;
@@ -51,6 +52,8 @@ class SecurityConfigTest {
     private OrderService orderService;
     @MockBean
     private AdminOrderService adminOrderService;
+    @MockBean
+    private AdminProductService adminProductService;
 
     /** 通過 Security：狀態碼不是 401/403 (可能是 200/201/400/404，取決於業務邏輯)。 */
     private static ResultMatcher passesSecurity() {
@@ -129,6 +132,8 @@ class SecurityConfigTest {
         mockMvc.perform(get("/api/admin/orders")).andExpect(status().isUnauthorized());
         mockMvc.perform(json(post("/api/admin/orders/20261126000001/actions"), "{\"action\":\"MARK_PAID\"}"))
                 .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/admin/products")).andExpect(status().isUnauthorized());
+        mockMvc.perform(json(post("/api/admin/products"), PRODUCT_JSON)).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -138,6 +143,9 @@ class SecurityConfigTest {
         mockMvc.perform(get("/api/admin/orders/20261126000001")).andExpect(status().isForbidden());
         mockMvc.perform(json(post("/api/admin/orders/20261126000001/actions"), "{\"action\":\"MARK_PAID\"}"))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/admin/products")).andExpect(status().isForbidden());
+        mockMvc.perform(json(put("/api/admin/products/test-tea/active"), "{\"active\":false}"))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -145,6 +153,8 @@ class SecurityConfigTest {
     void adminEndpointsAllowAdmin() throws Exception {
         mockMvc.perform(get("/api/admin/orders")).andExpect(passesSecurity());
         mockMvc.perform(get("/api/admin/orders/20261126000001")).andExpect(passesSecurity());
+        mockMvc.perform(get("/api/admin/products")).andExpect(passesSecurity());
+        mockMvc.perform(json(post("/api/admin/products/test-tea/stock"), "{\"delta\":5}")).andExpect(passesSecurity());
     }
 
     // --- CORS origin comes from app.frontend.url ---

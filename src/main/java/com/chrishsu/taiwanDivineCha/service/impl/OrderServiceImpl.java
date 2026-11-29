@@ -63,6 +63,10 @@ public class OrderServiceImpl implements OrderService {
         int total = 0;
         for (CartItem cartItem : cart.getCartItems()) {
             Product product = cartItem.getProduct();
+            if (!Boolean.TRUE.equals(product.getActive())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "「" + product.getName() + "」已下架，請從購物車移除後再結帳。");
+            }
             if (!WeightPricing.isSupported(cartItem.getWeight())) {
                 throw badRequest("購物車內「" + product.getName() + "」的重量規格無效，請移除後重新加入。");
             }

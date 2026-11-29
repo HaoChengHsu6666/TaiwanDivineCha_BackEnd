@@ -17,13 +17,22 @@ public enum ProductCategory {
         return displayName;
     }
 
-    // 可選：根據顯示名稱獲取 Enum 實例
-    public static ProductCategory fromDisplayName(String displayName) {
-        for (ProductCategory category : ProductCategory.values()) {
-            if (category.getDisplayName().equalsIgnoreCase(displayName)) {
+    /**
+     * 解析查詢參數：接受列舉名稱 (GREEN_TEA) 或中文名稱 (綠茶)。
+     * 前端選單沿用 ?category=綠茶 的網址，後台則送列舉名稱。
+     *
+     * @return 找不到時回傳 null
+     */
+    public static ProductCategory fromValue(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String trimmed = value.trim();
+        for (ProductCategory category : values()) {
+            if (category.name().equalsIgnoreCase(trimmed) || category.displayName.equals(trimmed)) {
                 return category;
             }
         }
-        throw new IllegalArgumentException("No category with display name " + displayName);
+        return null;
     }
 }

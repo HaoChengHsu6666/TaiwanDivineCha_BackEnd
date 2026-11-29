@@ -244,7 +244,7 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.message").value("請選擇取貨門市。"));
         mockMvc.perform(placeOrder(buyerToken, HOME_DELIVERY_ORDER.replace("HOME_DELIVERY", "delivery")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", containsString("訂單資料格式不正確")));
+                .andExpect(jsonPath("$.message", containsString("資料格式不正確")));
 
         assertThat(stockOf(OOLONG)).isEqualTo(10);
         assertCartHasItems(buyerToken, 1);

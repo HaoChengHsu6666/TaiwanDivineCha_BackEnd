@@ -5,6 +5,9 @@ import com.chrishsu.taiwanDivineCha.converter.StringListConverter; // 引入自�
 
 import jakarta.persistence.*; // 使用 jakarta.persistence.*
 import lombok.Data;
+import org.hibernate.annotations.ColumnDefault;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime; // 推薦使用 java.time.* 而不是 java.util.Date
 import java.util.List; // 用於 detailImages 和 features
@@ -22,6 +25,7 @@ public class Product {
   private String name; // 將 ProductName 修改為 name
 
   @Enumerated(EnumType.STRING) // 將 Enum 存儲為字符串
+  @JdbcTypeCode(SqlTypes.VARCHAR) // 新建資料表時用 VARCHAR 而非 MySQL ENUM (既有資料表欄位不會被 ddl-auto 修改)
   @Column(name = "category", nullable = false)
   private ProductCategory category; // 茶品分類
 
@@ -50,6 +54,15 @@ public class Product {
 
   @Column(name = "origin") // 產地 (可選，允許為 NULL)
   private String origin;
+
+  /**
+   * 是否上架。下架 (false) 的商品不會出現在前台、不能加入購物車或結帳，但保留資料
+   * (購物車項目以外鍵參照商品，不能直接刪除；歷史訂單則有自己的快照)。
+   * 資料庫預設 true：ddl-auto 對既有資料新增此欄位時，原有商品維持上架。
+   */
+  @ColumnDefault("true")
+  @Column(name = "active", nullable = false)
+  private Boolean active = true;
 
   @Column(name = "created_date", nullable = false, updatable = false)
   private LocalDateTime createdDate; // 創建日期 (使用 LocalDateTime)

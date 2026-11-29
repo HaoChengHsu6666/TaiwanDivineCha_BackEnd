@@ -35,6 +35,8 @@ Runtime dependencies that must be running locally:
 - `controller/AdminOrderControllerTest`: `/api/admin/orders` with real ADMIN and USER JWTs. It covers 401/403, the full 宅配 flow (paid → shipped with a tracking number → completed) and the 超商 flow (completing marks it paid), 409 on a disallowed change, timestamps and history rows, a cancel requiring a reason and restoring stock exactly once (including two concurrent cancels), and search filters, sorting and paging.
 - `service/OrderExpiryServiceTest`: backdates `created_date` via `JdbcTemplate`. It checks that only overdue unpaid ATM orders are cancelled (with stock restored and a `SYSTEM` history row), and that running it again changes nothing.
 - `util/OrderTransitionsTest`: the status-flow table (allowed actions per delivery method and status).
+- `controller/ProductControllerTest`: the public catalog. It returns only active products in creation order, accepts `category` as a Chinese name or an enum name, and returns 404 with a Chinese message for hidden or unknown products.
+- `controller/AdminProductControllerTest`: `/api/admin/products`. It covers 401/403, create (validation, trimming, duplicate id → 409), that update keeps the id and stock, stock changes by delta that never go below 0, and that a delisted product is hidden from the storefront and blocked in the cart (404) and at checkout (409). It also checks that the cart rejects unsupported weights and explains stock shortages.
 - `support/OrderFixtures`: shared helper for order tests (users with a role, products, cart + `POST /api/orders`, and cleanup in FK order).
 - `controller/ContactUsControllerTest`: DTO validation messages, and that a client-supplied `id` can't overwrite an existing row.
 - `UserTest`: role → authority mapping. `TaiwanDivineChaApplicationTests`: context load.
@@ -50,7 +52,7 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 - Controllers get the current user via `@AuthenticationPrincipal User user`.
 - `config/SecurityConfig` holds the route rules and the **only** CORS config. Don't add `@CrossOrigin` to controllers.
   - Public: `/api/auth/` `login`, `register`, `validate-token`, `captcha`, `check-email`, `forgot-password`, `reset-password` and `validate-reset-token`, plus `/api/contactUs`, `/error`, and **GET only** on `/api/products/**` and `/api/categories/**`.
-  - Product/category POST/PUT/DELETE require `ROLE_ADMIN`.
+  - Non-GET `/api/products/**` and `/api/categories/**` require `ROLE_ADMIN` as a safety net (the public `ProductController` is read-only; product management lives under `/api/admin/products`).
   - `/api/admin/**` (back office) requires `ROLE_ADMIN`.
   - **Everything else requires a JWT**, so a new public endpoint must be added to this list.
 - **Registration / email verification:** there is no `verify-email` endpoint, by design.
@@ -65,9 +67,23 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 - Login requires a captcha. `GET /api/auth/captcha` generates it and stores it in Redis, and login verifies it.
 - **First-login profile:** a successful login returns `AuthenticationResponse {token, isProfileCompleted, role}`. When it is `false`, the frontend sends the user to the personal center to enter a name. The server alone derives `isProfileCompleted` in `PUT /api/auth/profile`: true iff the trimmed name is non-blank, a blank name is stored as `null`, and any client-sent value is ignored.
 
-**Cart pricing by weight:** `Product.price` is the price for one 斤 (600g). Cart items are keyed by `(cart, product, weight)`. `util/WeightPricing` scales price by weight: 300 → ×0.5 (半斤), 150 → ×0.25 (四兩), otherwise ×1. Both `CartServiceImpl` and `OrderServiceImpl` use it, so the checkout total always equals the cart total. Orders reject weights other than 600/300/150. Keep this in sync if weights change.
+**Cart pricing by weight:** `Product.price` is the price for one 斤 (600g). Cart items are keyed by `(cart, product, weight)`. `util/WeightPricing` scales price by weight: 300 → ×0.5 (半斤), 150 → ×0.25 (四兩), otherwise ×1. Both `CartServiceImpl` and `OrderServiceImpl` use it, so the checkout total always equals the cart total. Adding to the cart and creating an order both reject weights other than 600/300/150 (`WeightPricing.isSupported`). Keep this in sync if weights change.
 
-**Products:** the primary key is a string slug (e.g. `sanxia-biluochun`), not a generated id. `detailImages` and `features` are `List<String>` persisted as JSON text via `converter/StringListConverter`. `category` is the `constant/ProductCategory` enum stored as a string.
+**Products:**
+- The primary key is a string slug (e.g. `sanxia-biluochun`), not a generated id. It can't change after creation, because cart items reference it by FK and order items copy it.
+- `detailImages` and `features` are `List<String>` persisted as JSON text via `converter/StringListConverter`.
+- `category` is the `constant/ProductCategory` enum: `GREEN_TEA` 綠茶, `CHIN_TEA` 青茶, `OOLONG_TEA` 烏龍茶, `BLACK_TEA` 紅茶. `ProductCategory.fromValue` accepts the enum name or the Chinese name. The existing MySQL column is still an `ENUM(...)` created before `@JdbcTypeCode(VARCHAR)` was added, so a new category needs a manual `ALTER TABLE`.
+- `active` (DB default true) is listed vs delisted. There is no hard delete, because cart items reference products by FK.
+- **Public** `GET /api/products[?category=]` and `GET /api/products/{id}` (`ProductService`) return only active products, ordered by `createdDate`. A hidden or unknown product → 404.
+- **Back office** `/api/admin/products` (`AdminProductService`):
+  - list with `q` / `category` / `active` filters;
+  - `POST` create (`AdminProductRequest`, Chinese validation; duplicate id → 409);
+  - `PUT /{id}` update, which never changes the id or stock;
+  - `POST /{id}/stock {delta}`, an atomic `UPDATE ... stock + delta WHERE stock + delta >= 0` (going below 0 → 409), so it can't overwrite a concurrent order's decrement;
+  - `PUT /{id}/active {active}`.
+  The frontend mirrors the rules in `core/validators/product-rules.ts`.
+- **Delisted products:** adding to the cart → 404; changing the quantity of an existing cart line → 409 (it can only be removed); `CartItemDto.active=false` lets the cart page warn; `POST /api/orders` → 409. Cart stock errors are 409 with a Chinese message stating the remaining stock.
+- `resources/sql/product.sql` holds the reference DDL plus the **seed data**: the 8 original products (previously hardcoded in the frontend), loaded with `INSERT IGNORE`, so re-running it never overwrites admin edits. Use it to seed a fresh database after Hibernate has created the tables.
 
 **Orders** (`OrderController` → `OrderServiceImpl`, entities `Order` → table `orders`, `OrderItem` → `order_items`; reference DDL in `resources/sql/order*.sql`):
 - `POST /api/orders` builds the order from the user's **server-side cart**. The request (`CreateOrderRequest`) carries only recipient, shipping and payment info; prices and totals never come from the client. In one transaction it locks the cart row (`CartRepository.findByUserForUpdate`, so a double submit sees an empty cart → 400), decrements stock with a conditional `UPDATE ... WHERE stock >= :qty` (`ProductRepository.decreaseStock`; 0 rows → 409, and the whole order rolls back), snapshots name, image and unit price into `order_items` (no FK to `products`), and clears the cart. It returns 201 with `OrderDto`.
@@ -97,6 +113,6 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 
 **Contact form:** `POST /api/contactUs` binds `dto/ContactUsRequest` (validated, with Chinese messages; lengths follow `sql/contact_us.sql`), never the `ContactUs` entity, so clients can't set `id` and overwrite rows. Responses are `ApiResponse {success, message}`, including the 400 validation errors.
 
-**Error handling:** there is no global `@ControllerAdvice`. `AuthController` and `ContactUsController` each have local `@ExceptionHandler`s for validation errors. `controller/OrderApiExceptionHandler` (`@RestControllerAdvice` scoped to `OrderController` and `AdminOrderController`) maps validation errors, `ResponseStatusException` (its reason), unreadable JSON or an unknown enum, and bad query-parameter types to `{message}`. `AuthController` returns 400 `{message: <first error>, errors: {field: message}}`, and the frontend shows `message`. Keep user-facing messages in Chinese. Custom exceptions live in `exception/`.
+**Error handling:** there is no global `@ControllerAdvice`. `AuthController` and `ContactUsController` each have local `@ExceptionHandler`s for validation errors. `controller/ApiExceptionHandler` is a `@RestControllerAdvice` scoped to `ProductController`, `AdminProductController`, `CartController`, `OrderController` and `AdminOrderController`. It maps validation errors, `ResponseStatusException` (its reason), unreadable JSON or an unknown enum, and bad query-parameter types to `{message}`. Throw `ResponseStatusException` with a Chinese reason from services behind those controllers. `AuthController` returns 400 `{message: <first error>, errors: {field: message}}`, and the frontend shows `message`. Keep user-facing messages in Chinese. Custom exceptions live in `exception/`.
 
 **Logging:** use Lombok `@Slf4j`, never `System.out`/`System.err`. Never log tokens (JWT, verification, reset), captcha text, passwords, email addresses, or whole request DTOs (orders contain recipient personal data); log the user id instead. `RegistrationRecoveryTest` asserts some of this. SQL and Spring Security debug logging are off by default; turn them on with `SHOW_SQL=true` / `SECURITY_LOG_LEVEL=DEBUG` in `.env`.
