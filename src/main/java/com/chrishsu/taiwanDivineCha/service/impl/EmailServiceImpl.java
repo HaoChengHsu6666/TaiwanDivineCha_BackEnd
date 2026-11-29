@@ -64,6 +64,22 @@ public class EmailServiceImpl implements EmailService {
     }
   }
 
+  @Override
+  public void sendHtmlEmail(String toEmail, String subject, String htmlBody) {
+    MimeMessage message = mailSender.createMimeMessage();
+    try {
+      MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+      helper.setFrom(senderEmail);
+      helper.setTo(toEmail);
+      helper.setSubject(subject);
+      helper.setText(htmlBody, true);
+      mailSender.send(message);
+    } catch (MessagingException | MailException e) {
+      // 不在這裡記錄：例外訊息可能含收件者 email，由呼叫端只記錄例外類型
+      throw new IllegalStateException("Failed to send email", e);
+    }
+  }
+
   /**
    * 發送電子郵件驗證郵件。
    * 告知註冊者點擊連結並認證後，將被引導設定密碼。

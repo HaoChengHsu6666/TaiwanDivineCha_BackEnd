@@ -14,6 +14,8 @@ import com.chrishsu.taiwanDivineCha.model.OrderItem;
 import com.chrishsu.taiwanDivineCha.model.OrderStatusHistory;
 import com.chrishsu.taiwanDivineCha.model.Product;
 import com.chrishsu.taiwanDivineCha.model.User;
+import com.chrishsu.taiwanDivineCha.notification.OrderNotificationPublisher;
+import com.chrishsu.taiwanDivineCha.notification.OrderNotificationType;
 import com.chrishsu.taiwanDivineCha.repository.CartRepository;
 import com.chrishsu.taiwanDivineCha.repository.OrderRepository;
 import com.chrishsu.taiwanDivineCha.repository.OrderStatusHistoryRepository;
@@ -47,6 +49,7 @@ public class OrderServiceImpl implements OrderService {
     private final ProductRepository productRepository;
     private final OrderStatusHistoryRepository historyRepository;
     private final OrderMapper orderMapper;
+    private final OrderNotificationPublisher notificationPublisher;
     private final SecureRandom random = new SecureRandom();
 
     @Override
@@ -108,6 +111,9 @@ public class OrderServiceImpl implements OrderService {
         historyRepository.save(created);
 
         cart.getCartItems().clear(); // orphanRemoval：交易提交時刪除購物車項目
+
+        // 訂單成立通知信：交易提交後才在背景寄出 (回滾不寄；寄信失敗不影響訂單)
+        notificationPublisher.publish(OrderNotificationType.CREATED, saved);
 
         // 不記收件人個資，只記使用者 id 與訂單摘要
         log.info("Order {} created by user {}: {} items, total {}, {} / {}",

@@ -5,6 +5,8 @@ import com.chrishsu.taiwanDivineCha.constant.OrderStatus;
 import com.chrishsu.taiwanDivineCha.model.Order;
 import com.chrishsu.taiwanDivineCha.model.OrderItem;
 import com.chrishsu.taiwanDivineCha.model.OrderStatusHistory;
+import com.chrishsu.taiwanDivineCha.notification.OrderNotificationPublisher;
+import com.chrishsu.taiwanDivineCha.notification.OrderNotificationType;
 import com.chrishsu.taiwanDivineCha.repository.OrderRepository;
 import com.chrishsu.taiwanDivineCha.repository.OrderStatusHistoryRepository;
 import com.chrishsu.taiwanDivineCha.repository.ProductRepository;
@@ -28,6 +30,7 @@ public class OrderStatusServiceImpl implements OrderStatusService {
     private final OrderRepository orderRepository;
     private final OrderStatusHistoryRepository historyRepository;
     private final ProductRepository productRepository;
+    private final OrderNotificationPublisher notificationPublisher;
 
     @Override
     @Transactional
@@ -81,6 +84,9 @@ public class OrderStatusServiceImpl implements OrderStatusService {
         historyRepository.save(history);
 
         log.info("Order {} {} -> {} by {}", order.getOrderNumber(), from, order.getStatus(), actor.describe());
+
+        // 付款確認 / 出貨 / 取消通知信 (完成訂單不寄)：交易提交後才在背景寄出，寄信失敗不影響狀態變更
+        OrderNotificationType.forAction(action).ifPresent(type -> notificationPublisher.publish(type, order));
         return order;
     }
 

@@ -38,6 +38,8 @@ Runtime dependencies that must be running locally:
 - `controller/ProductControllerTest`: the public catalog. It returns only active products in creation order, accepts `category` as a Chinese name or an enum name, and returns 404 with a Chinese message for hidden or unknown products.
 - `controller/AdminProductControllerTest`: `/api/admin/products`. It covers 401/403, create (validation, trimming, duplicate id → 409), that update keeps the id and stock, stock changes by delta that never go below 0, and that a delisted product is hidden from the storefront and blocked in the cart (404) and at checkout (409). It also checks that the cart rejects unsupported weights and explains stock shortages.
 - `support/OrderFixtures`: shared helper for order tests (users with a role, products, cart + `POST /api/orders`, and cleanup in FK order).
+- `notification/OrderEmailComposerTest`: a plain unit test of the order email content (items, totals, ATM account and deadline, pickup wording, tracking number, cancel reason and refund wording, HTML escaping).
+- `notification/OrderNotificationTest`: `EmailService` is `@MockBean`. It checks that an email goes to the **member account email** on create, paid, shipped and cancel (including the system expiry cancel); that complete sends none; that a rolled-back order sends none; and that a failing email keeps the order and status and never logs the address. Emails are async, so the test polls.
 - `controller/ContactUsControllerTest`: DTO validation messages, and that a client-supplied `id` can't overwrite an existing row.
 - `UserTest`: role → authority mapping. `TaiwanDivineChaApplicationTests`: context load.
 
@@ -108,6 +110,20 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
   - `POST /api/admin/orders/{n}/actions` takes `{action, trackingNumber?, note?}`.
 - Enum columns use `@JdbcTypeCode(SqlTypes.VARCHAR)`. Without it, Hibernate 6 creates MySQL `ENUM(...)` columns, and `ddl-auto=update` won't widen them when a new enum value is added.
 - The rules are mirrored in frontend `core/validators/order-rules.ts` (mobile `^09\d{8}$`, last-5 `^\d{5}$`, lengths), so change both.
+
+**Order notification emails** (package `notification/`):
+- `OrderServiceImpl.createOrder` and `OrderStatusServiceImpl.apply` call `OrderNotificationPublisher.publish(type, order)` **inside** their transaction. It snapshots the data the email needs (`OrderMailSnapshot`, built while lazy fields are still loadable) and publishes an `OrderNotificationEvent`.
+- `OrderNotificationListener` is `@Async` + `@TransactionalEventListener(AFTER_COMMIT)`. It only sends after a successful commit, so a rolled-back order (out of stock, etc.) never emails. It runs on Spring Boot's task executor (`config/AsyncConfig` enables `@Async`), so SMTP latency or failure never delays the response or rolls anything back.
+- Failures are caught and logged as `Order <n> <TYPE> email failed (<ExceptionClass>)`. The exception message is never logged, because SMTP errors often contain the recipient address. `EmailService.sendHtmlEmail` itself doesn't log.
+- **Events:**
+  - `CREATED`: items, total, and ATM account plus `paymentDeadline`, or the pickup-store instructions.
+  - `PAID` (`MARK_PAID`).
+  - `SHIPPED` (`SHIP`, with the tracking number).
+  - `CANCELLED` (`CANCEL`, admin or the expiry job, with the reason and refund wording if it was paid).
+  - `COMPLETE` sends nothing. The mapping is `OrderNotificationType.forAction`.
+- **Recipient:** always the member's **account email**, which is verified, never the checkout's unverified recipient email. That prevents using the shop's Gmail to mail arbitrary addresses.
+- **Content:** `OrderEmailComposer` builds Traditional Chinese HTML. All customer-entered text is escaped with `HtmlUtils.htmlEscape`. Links point to `${app.frontend.url}/my-orders`.
+- The ATM account and pickup days come from `config/ShopPaymentInfo` (`SHOP_ATM_*`, `SHOP_PICKUP_PAYMENT_DAYS` env vars; the defaults are the masked placeholder). Keep it in sync with frontend `core/constants/shop-payment.ts`.
 
 **Schema:** `spring.jpa.hibernate.ddl-auto=update`, so Hibernate evolves the schema from the entities. The SQL files in `src/main/resources/sql/` (and the older `src/main/java/.../sql/`) are reference DDL and are not executed automatically. Timestamps are set via `@PrePersist`/`@PreUpdate` (JPA auditing is not enabled), and the timezone is Asia/Taipei (GMT+8).
 
