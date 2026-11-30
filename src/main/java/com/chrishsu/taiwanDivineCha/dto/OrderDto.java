@@ -26,6 +26,8 @@ public class OrderDto {
     private Integer totalAmount;
     private String trackingNumber;
     private String cancelReason;
+    /** 顧客可否在「我的訂單」自行取消 (util/OrderTransitions.customerCanCancel)。 */
+    private boolean customerCancellable;
     /** 待付款的 ATM 訂單才有：逾期未付款會被系統自動取消。 */
     private LocalDateTime paymentDeadline;
     private LocalDateTime createdDate;

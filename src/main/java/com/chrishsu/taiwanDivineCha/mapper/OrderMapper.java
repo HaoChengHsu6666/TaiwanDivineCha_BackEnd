@@ -6,6 +6,7 @@ import com.chrishsu.taiwanDivineCha.dto.admin.AdminOrderSummaryDto;
 import com.chrishsu.taiwanDivineCha.dto.admin.OrderStatusHistoryDto;
 import com.chrishsu.taiwanDivineCha.model.Order;
 import com.chrishsu.taiwanDivineCha.model.OrderStatusHistory;
+import com.chrishsu.taiwanDivineCha.util.OrderTransitions;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -33,6 +34,7 @@ public class OrderMapper {
         dto.setTotalAmount(order.getTotalAmount());
         dto.setTrackingNumber(order.getTrackingNumber());
         dto.setCancelReason(order.getCancelReason());
+        dto.setCustomerCancellable(OrderTransitions.customerCanCancel(order.getStatus()));
         dto.setPaymentDeadline(orderPolicy.paymentDeadline(order));
         dto.setCreatedDate(order.getCreatedDate());
         dto.setPaidAt(order.getPaidAt());

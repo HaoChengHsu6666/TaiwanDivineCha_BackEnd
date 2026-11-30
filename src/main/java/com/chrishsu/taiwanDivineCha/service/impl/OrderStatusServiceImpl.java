@@ -1,6 +1,7 @@
 package com.chrishsu.taiwanDivineCha.service.impl;
 
 import com.chrishsu.taiwanDivineCha.constant.OrderAction;
+import com.chrishsu.taiwanDivineCha.constant.OrderActorType;
 import com.chrishsu.taiwanDivineCha.constant.OrderStatus;
 import com.chrishsu.taiwanDivineCha.model.Order;
 import com.chrishsu.taiwanDivineCha.model.OrderItem;
@@ -40,6 +41,16 @@ public class OrderStatusServiceImpl implements OrderStatusService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到這筆訂單。"));
 
         OrderStatus from = order.getStatus();
+        if (actor.type() == OrderActorType.CUSTOMER) {
+            // 顧客只能取消自己的「待付款」訂單；在鎖定後檢查，才不會與後台標記付款 / 逾期取消互相競爭
+            if (actor.user() == null || !order.getUser().getUserId().equals(actor.user().getUserId())) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到這筆訂單。"); // 不透露別人的訂單存在
+            }
+            if (action != OrderAction.CANCEL || !OrderTransitions.customerCanCancel(from)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "訂單目前為「" + from.getLabel() + "」，無法自行取消。如需協助請透過「聯絡我們」與我們聯繫。");
+            }
+        }
         if (!OrderTransitions.isAllowed(order.getDeliveryMethod(), from, action)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "訂單目前為「" + from.getLabel() + "」，無法執行「" + action.getLabel() + "」。請重新整理後再試。");

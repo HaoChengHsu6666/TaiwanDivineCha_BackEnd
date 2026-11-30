@@ -123,6 +123,7 @@ class SecurityConfigTest {
         mockMvc.perform(json(post("/api/cart/items"), "{}")).andExpect(status().isUnauthorized());
         mockMvc.perform(json(post("/api/orders"), "{}")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/orders/20261126000001")).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/orders/20261126000001/cancel")).andExpect(status().isUnauthorized());
     }
 
     // --- Admin back office: ADMIN only ---

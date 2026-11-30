@@ -33,6 +33,13 @@ Runtime dependencies that must be running locally:
 - `constant/PasswordPolicyTest`: a plain unit test listing valid and invalid password examples.
 - `controller/OrderControllerTest`: the real cart → order flow. It checks server-side pricing (a client `totalAmount` or card fields are ignored), the stock decrement, that the cart is cleared, a full rollback when stock runs out (409), Chinese validation messages, that a double submit creates one order, and that only the owner can GET an order. It deletes orders → carts → users after **each** test, because other test classes `deleteAll()` users and a leftover order would break them on the foreign key. It also covers `GET /api/orders` (own orders only, newest first) and `paymentDeadline`.
 - `controller/AdminOrderControllerTest`: `/api/admin/orders` with real ADMIN and USER JWTs. It covers 401/403, the full 宅配 flow (paid → shipped with a tracking number → completed) and the 超商 flow (completing marks it paid), 409 on a disallowed change, timestamps and history rows, a cancel requiring a reason and restoring stock exactly once (including two concurrent cancels), and search filters, sorting and paging.
+- `controller/OrderSelfCancelTest`: `POST /api/orders/{n}/cancel` (`EmailService` is `@MockBean`). It checks:
+  - a successful self-cancel: stock restored, a `CUSTOMER` history row with the user, the `CANCELLED` email with the reason, `customerCancellable` flipping to false;
+  - the default reason when the body is missing or blank;
+  - 400 for a reason over 200 characters;
+  - 409 for paid, shipped 超商 and already-cancelled orders;
+  - 404 for another user's or an unknown order; 401 when anonymous;
+  - a customer cancel racing an admin `MARK_PAID`: exactly one wins, and stock stays consistent.
 - `service/OrderExpiryServiceTest`: backdates `created_date` via `JdbcTemplate`. It checks that only overdue unpaid ATM orders are cancelled (with stock restored and a `SYSTEM` history row), and that running it again changes nothing.
 - `util/OrderTransitionsTest`: the status-flow table (allowed actions per delivery method and status).
 - `controller/ProductControllerTest`: the public catalog. It returns only active products in creation order, accepts `category` as a Chinese name or an enum name, and returns 404 with a Chinese message for hidden or unknown products.
@@ -90,6 +97,11 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 **Orders** (`OrderController` → `OrderServiceImpl`, entities `Order` → table `orders`, `OrderItem` → `order_items`; reference DDL in `resources/sql/order*.sql`):
 - `POST /api/orders` builds the order from the user's **server-side cart**. The request (`CreateOrderRequest`) carries only recipient, shipping and payment info; prices and totals never come from the client. In one transaction it locks the cart row (`CartRepository.findByUserForUpdate`, so a double submit sees an empty cart → 400), decrements stock with a conditional `UPDATE ... WHERE stock >= :qty` (`ProductRepository.decreaseStock`; 0 rows → 409, and the whole order rolls back), snapshots name, image and unit price into `order_items` (no FK to `products`), and clears the cart. It returns 201 with `OrderDto`.
 - `GET /api/orders/{orderNumber}` returns only the caller's own order; any other order → 404. `GET /api/orders` lists the caller's orders, newest first, with items (`@EntityGraph`).
+- **Customer self-cancel:** `POST /api/orders/{orderNumber}/cancel` with an optional `{reason}` (`CancelOrderRequest`, max 200; control characters are stripped; blank → 「顧客自行取消訂單」).
+  - `OrderServiceImpl.cancelMyOrder` calls `OrderStatusService.apply(…, CANCEL, …, OrderActor.customer(user))`, so it gets the same lock, stock restore, history row (`CUSTOMER`) and `CANCELLED` email as an admin cancel.
+  - Inside the lock, `apply()` enforces two customer rules: the order must be the actor's own (otherwise 404, the same response as `getOrder`), and `OrderTransitions.customerCanCancel(status)` must hold. That rule is **only** `PENDING_PAYMENT`, which is stricter than admins: paid orders need a refund and a shipped 超商 parcel needs a return, so both stay admin-only. Any other status → 409.
+  - Checking inside the lock means a customer cancel racing an admin `MARK_PAID` or the expiry job has exactly one winner.
+  - `OrderDto.customerCancellable` exposes the rule so the frontend doesn't duplicate it.
 - **Offline payment only.** `HOME_DELIVERY` requires `ATM_TRANSFER`, a delivery address and `atmAccountLast5`. `STORE_PICKUP` requires `PAY_AT_PICKUP` and a pickup store (id, name, address). Fields for the other method are dropped. The server must **never** accept card numbers or full bank account numbers. Credit card must come later through a payment gateway's hosted page (e.g. ECPay).
 - Order numbers are `yyyyMMdd` (Taipei time) + 6 random digits, unique. New orders start at `PENDING_PAYMENT` with a `CUSTOMER` history row.
 - **Status flow:** `util/OrderTransitions` is the only rule source.
@@ -101,7 +113,8 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
   - returns 409 on a disallowed action, 400 when SHIP has no tracking number, and 400 when CANCEL has no reason (the reason is shown to the customer as `cancelReason`);
   - sets `paidAt`/`shippedAt`/`completedAt`/`cancelledAt`;
   - restores stock on cancel (`ProductRepository.increaseStock`);
-  - writes an `order_status_history` row (actor `CUSTOMER`/`ADMIN`/`SYSTEM`, with an FK `ON DELETE CASCADE` to `orders`).
+  - writes an `order_status_history` row (actor `CUSTOMER`/`ADMIN`/`SYSTEM`, with an FK `ON DELETE CASCADE` to `orders`);
+  - for a `CUSTOMER` actor, also requires ownership (404) and allows only `CANCEL` from `PENDING_PAYMENT` (409).
   Never change `Order.status` anywhere else.
 - **Unpaid expiry:** `job/OrderExpiryJob` (cron `app.orders.expiry-job.cron`, default hourly, Taipei time) calls `OrderExpiryService`. It cancels `PENDING_PAYMENT` + `ATM_TRANSFER` orders older than `app.orders.unpaid-expiry-days` (default 3), one transaction per order. 超商 orders never expire. `config/OrderPolicy` holds the day count; `OrderDto.paymentDeadline` uses the same value, so the customer sees the real deadline.
 - **Back office API** (`AdminOrderController` → `AdminOrderServiceImpl`):
@@ -119,7 +132,7 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
   - `CREATED`: items, total, and ATM account plus `paymentDeadline`, or the pickup-store instructions.
   - `PAID` (`MARK_PAID`).
   - `SHIPPED` (`SHIP`, with the tracking number).
-  - `CANCELLED` (`CANCEL`, admin or the expiry job, with the reason and refund wording if it was paid).
+  - `CANCELLED` (`CANCEL` by the customer, an admin or the expiry job, with the reason and refund wording if it was paid).
   - `COMPLETE` sends nothing. The mapping is `OrderNotificationType.forAction`.
 - **Recipient:** always the member's **account email**, which is verified, never the checkout's unverified recipient email. That prevents using the shop's Gmail to mail arbitrary addresses.
 - **Content:** `OrderEmailComposer` builds Traditional Chinese HTML. All customer-entered text is escaped with `HtmlUtils.htmlEscape`. Links point to `${app.frontend.url}/my-orders`.

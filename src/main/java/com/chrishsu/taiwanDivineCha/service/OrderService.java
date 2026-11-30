@@ -17,4 +17,12 @@ public interface OrderService {
 
     /** 我的訂單 (新到舊)。 */
     List<OrderDto> getMyOrders(User user);
+
+    /**
+     * 顧客自行取消自己的待付款訂單 (經 OrderStatusService：鎖定、回補庫存、異動紀錄、取消通知信)。
+     * 不是自己的 / 不存在 → 404；不是待付款 → 409。
+     *
+     * @param reason 選填；空白時使用「顧客自行取消訂單」
+     */
+    OrderDto cancelMyOrder(User user, String orderNumber, String reason);
 }

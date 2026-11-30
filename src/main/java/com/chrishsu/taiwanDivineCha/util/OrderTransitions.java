@@ -40,4 +40,12 @@ public final class OrderTransitions {
     public static boolean isAllowed(DeliveryMethod deliveryMethod, OrderStatus status, OrderAction action) {
         return allowedActions(deliveryMethod, status).contains(action);
     }
+
+    /**
+     * 顧客自行取消 (我的訂單)：只限尚未付款的訂單 (PENDING_PAYMENT，超商取貨即尚未出貨)。
+     * 比後台規則嚴格：已付款需退款、已出貨需退回，都要由後台處理。顧客不能執行其他狀態操作。
+     */
+    public static boolean customerCanCancel(OrderStatus status) {
+        return status == OrderStatus.PENDING_PAYMENT;
+    }
 }

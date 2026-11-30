@@ -20,7 +20,10 @@ import com.chrishsu.taiwanDivineCha.repository.CartRepository;
 import com.chrishsu.taiwanDivineCha.repository.OrderRepository;
 import com.chrishsu.taiwanDivineCha.repository.OrderStatusHistoryRepository;
 import com.chrishsu.taiwanDivineCha.repository.ProductRepository;
+import com.chrishsu.taiwanDivineCha.constant.OrderAction;
+import com.chrishsu.taiwanDivineCha.service.OrderActor;
 import com.chrishsu.taiwanDivineCha.service.OrderService;
+import com.chrishsu.taiwanDivineCha.service.OrderStatusService;
 import com.chrishsu.taiwanDivineCha.util.WeightPricing;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,6 +46,7 @@ public class OrderServiceImpl implements OrderService {
 
     private static final ZoneId TAIPEI = ZoneId.of("Asia/Taipei");
     private static final int ORDER_NUMBER_ATTEMPTS = 5;
+    static final String DEFAULT_CUSTOMER_CANCEL_REASON = "顧客自行取消訂單";
 
     private final OrderRepository orderRepository;
     private final CartRepository cartRepository;
@@ -50,6 +54,7 @@ public class OrderServiceImpl implements OrderService {
     private final OrderStatusHistoryRepository historyRepository;
     private final OrderMapper orderMapper;
     private final OrderNotificationPublisher notificationPublisher;
+    private final OrderStatusService orderStatusService;
     private final SecureRandom random = new SecureRandom();
 
     @Override
@@ -136,6 +141,16 @@ public class OrderServiceImpl implements OrderService {
         return orderRepository.findByUserOrderByCreatedDateDescOrderIdDesc(user).stream()
                 .map(orderMapper::toDto)
                 .toList();
+    }
+
+    @Override
+    @Transactional
+    public OrderDto cancelMyOrder(User user, String orderNumber, String reason) {
+        // 控制字元換成空白 (原因會顯示在頁面與信件；HTML 由 Angular / OrderEmailComposer 跳脫)
+        String cleanReason = reason == null ? null : trimToNull(reason.replaceAll("\\p{Cntrl}", " "));
+        Order order = orderStatusService.apply(orderNumber, OrderAction.CANCEL, null,
+                cleanReason != null ? cleanReason : DEFAULT_CUSTOMER_CANCEL_REASON, OrderActor.customer(user));
+        return orderMapper.toDto(order);
     }
 
     /** 依寄貨方式檢查必填欄位與付款方式組合，只保留該寄貨方式用得到的欄位。 */

@@ -1,5 +1,6 @@
 package com.chrishsu.taiwanDivineCha.controller;
 
+import com.chrishsu.taiwanDivineCha.dto.CancelOrderRequest;
 import com.chrishsu.taiwanDivineCha.dto.CreateOrderRequest;
 import com.chrishsu.taiwanDivineCha.dto.OrderDto;
 import com.chrishsu.taiwanDivineCha.model.User;
@@ -36,6 +37,16 @@ public class OrderController {
     @GetMapping
     public List<OrderDto> getMyOrders(@AuthenticationPrincipal User user) {
         return orderService.getMyOrders(user);
+    }
+
+    /**
+     * 顧客自行取消待付款訂單 → 200 + 更新後的訂單。
+     * 別人的 / 不存在 → 404；不是待付款 (已付款、已出貨、已完成、已取消) → 409。
+     */
+    @PostMapping("/{orderNumber}/cancel")
+    public OrderDto cancelMyOrder(@AuthenticationPrincipal User user, @PathVariable String orderNumber,
+                                  @Valid @RequestBody(required = false) CancelOrderRequest request) {
+        return orderService.cancelMyOrder(user, orderNumber, request != null ? request.getReason() : null);
     }
 
     /** 查詢自己的訂單 (訂單完成頁使用)；別人的訂單回 404。 */
