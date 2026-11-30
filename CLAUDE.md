@@ -40,6 +40,14 @@ Runtime dependencies that must be running locally:
   - 409 for paid, shipped 超商 and already-cancelled orders;
   - 404 for another user's or an unknown order; 401 when anonymous;
   - a customer cancel racing an admin `MARK_PAID`: exactly one wins, and stock stays consistent.
+- `controller/AdminUserControllerTest`: `/api/admin/users`. It covers:
+  - 401/403 for anonymous and regular users;
+  - the list: newest first, no password or token fields, the `self` flag, keyword search on email/name (case-insensitive, `%` escaped), the role filter, paging, and 400 for an invalid role;
+  - promote/demote taking effect on the user's next request with the same JWT, and the log containing only ids;
+  - self-change → 409;
+  - the last-admin guard → 409, tested by a service call with a stale admin principal;
+  - two admins demoting each other concurrently → exactly one succeeds and one admin remains;
+  - 404, 400 and no-op changes.
 - `service/OrderExpiryServiceTest`: backdates `created_date` via `JdbcTemplate`. It checks that only overdue unpaid ATM orders are cancelled (with stock restored and a `SYSTEM` history row), and that running it again changes nothing.
 - `util/OrderTransitionsTest`: the status-flow table (allowed actions per delivery method and status).
 - `controller/ProductControllerTest`: the public catalog. It returns only active products in creation order, accepts `category` as a Chinese name or an enum name, and returns 404 with a Chinese message for hidden or unknown products.
@@ -56,7 +64,7 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 
 **Auth flow (stateless JWT):**
 - `config/ApplicationConfig` defines the `UserDetailsService` (looks up by **email**), BCrypt encoder, and `DaoAuthenticationProvider`.
-- `model/User` implements `UserDetails` directly. `getUsername()` returns the email, and `isEnabled()` returns `isEmailVerified`, so unverified users can't authenticate. `getAuthorities()` returns `ROLE_<role>` from the `role` column (`constant/Role`: `USER` default, `ADMIN`). Admins are promoted manually: `UPDATE users SET role='ADMIN' WHERE email=...`. Roles are read from the DB on every request (the filter reloads the user), not from the JWT. The login response and `GET /api/auth/profile` also return `role`, but only so the frontend can show the admin link; `PUT /profile` ignores it.
+- `model/User` implements `UserDetails` directly. `getUsername()` returns the email, and `isEnabled()` returns `isEmailVerified`, so unverified users can't authenticate. `getAuthorities()` returns `ROLE_<role>` from the `role` column (`constant/Role`: `USER` default, `ADMIN`). Admins manage roles in the back office (`/api/admin/users`, see **Members & roles** below). Only the very first admin must be promoted manually: `UPDATE users SET role='ADMIN' WHERE email=...`. Roles are read from the DB on every request (the filter reloads the user), not from the JWT. The login response and `GET /api/auth/profile` also return `role`, but only so the frontend can show the admin link; `PUT /profile` ignores it.
 - `security/JwtAuthenticationFilter` reads `Authorization: Bearer <token>`, validates it via `security/JwtUtil` (secret/expiry from `jwt.secret`, `jwt.expiration.ms`), and sets the SecurityContext. An expired, malformed or badly signed token, or one for a deleted or unverified user, is **ignored** rather than thrown: the request continues unauthenticated, so public endpoints still work and protected ones return 401.
 - Controllers get the current user via `@AuthenticationPrincipal User user`.
 - `config/SecurityConfig` holds the route rules and the **only** CORS config. Don't add `@CrossOrigin` to controllers.
@@ -123,6 +131,20 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
   - `POST /api/admin/orders/{n}/actions` takes `{action, trackingNumber?, note?}`.
 - Enum columns use `@JdbcTypeCode(SqlTypes.VARCHAR)`. Without it, Hibernate 6 creates MySQL `ENUM(...)` columns, and `ddl-auto=update` won't widen them when a new enum value is added.
 - The rules are mirrored in frontend `core/validators/order-rules.ts` (mobile `^09\d{8}$`, last-5 `^\d{5}$`, lengths), so change both.
+
+**Members & roles (back office)** (`AdminUserController` → `AdminUserServiceImpl`):
+- `GET /api/admin/users?q=&role=&page=&size=` returns `PageResponse<AdminUserDto>`, newest first.
+  - `q` matches email or name, case-insensitive, with `%`/`_` escaped.
+  - `AdminUserDto` never contains the password or tokens.
+  - `self` marks the calling admin's own row.
+- `PUT /api/admin/users/{userId}/role {role}` (`UpdateRoleRequest`):
+  - Changing your own role → 409.
+  - It then locks **all ADMIN rows** (`UserRepository.findByRoleForUpdate`, `SELECT … FOR UPDATE` ordered by id) before checking, so concurrent role changes run one after another on fresh data.
+  - Unknown user → 404. The same role → no change (200).
+  - Demoting when no other admin would remain → 409. A real race lands here: two admins demoting each other at the same moment.
+  - If the actor is no longer an admin after the lock → 403.
+  - The log line is `Admin <id> changed user <id> role X -> Y` (ids only, no email).
+- Roles are reloaded from the DB on every request, so a change takes effect on that user's next call.
 
 **Order notification emails** (package `notification/`):
 - `OrderServiceImpl.createOrder` and `OrderStatusServiceImpl.apply` call `OrderNotificationPublisher.publish(type, order)` **inside** their transaction. It snapshots the data the email needs (`OrderMailSnapshot`, built while lazy fields are still loadable) and publishes an `OrderNotificationEvent`.
