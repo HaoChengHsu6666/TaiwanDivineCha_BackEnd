@@ -24,6 +24,7 @@ public record OrderMailSnapshot(
         String recipientName,
         String recipientPhone,
         String deliveryAddress,
+        String pickupStoreId,
         String pickupStoreName,
         String pickupStoreAddress,
         String atmAccountLast5,

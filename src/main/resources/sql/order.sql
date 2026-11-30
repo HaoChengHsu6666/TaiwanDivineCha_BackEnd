@@ -12,7 +12,8 @@ CREATE TABLE `orders` (
   `recipient_email` VARCHAR(100) NOT NULL,
   `recipient_phone` VARCHAR(20) NOT NULL,
   `delivery_address` VARCHAR(200) NULL,            -- 宅配到府
-  `pickup_store_id` VARCHAR(20) NULL,              -- 超商取貨
+  `pickup_store_chain` VARCHAR(20) NULL,           -- 超商取貨：SEVEN_ELEVEN / FAMILY_MART / HI_LIFE
+  `pickup_store_id` VARCHAR(20) NULL,              -- 6 位數店號 (名稱與地址取自門市目錄的快照)
   `pickup_store_name` VARCHAR(100) NULL,
   `pickup_store_address` VARCHAR(200) NULL,
   `notes` VARCHAR(500) NULL,

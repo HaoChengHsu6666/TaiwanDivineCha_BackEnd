@@ -75,6 +75,8 @@ class SecurityConfigTest {
     void productReadsArePublic() throws Exception {
         mockMvc.perform(get("/api/products")).andExpect(passesSecurity());
         mockMvc.perform(get("/api/products/test-tea")).andExpect(passesSecurity());
+        mockMvc.perform(get("/api/stores")).andExpect(passesSecurity());
+        mockMvc.perform(get("/api/stores/cities")).andExpect(passesSecurity());
     }
 
     // --- Products: mutations need ADMIN ---

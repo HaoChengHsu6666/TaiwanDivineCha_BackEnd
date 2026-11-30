@@ -36,7 +36,7 @@ public class OrderFixtures {
     public static final String STORE_PICKUP_ORDER = """
             {"deliveryMethod":"STORE_PICKUP","paymentMethod":"PAY_AT_PICKUP",
              "recipientName":"陳小華","recipientEmail":"buyer@example.com","recipientPhone":"0987654321",
-             "pickupStoreId":"711-001","pickupStoreName":"7-ELEVEN 台北門市","pickupStoreAddress":"台北市信義區市府路1號"}
+             "pickupStoreChain":"SEVEN_ELEVEN","pickupStoreId":"109220"}
             """;
 
     private final MockMvc mockMvc;

@@ -2,6 +2,7 @@ package com.chrishsu.taiwanDivineCha.dto;
 
 import com.chrishsu.taiwanDivineCha.constant.DeliveryMethod;
 import com.chrishsu.taiwanDivineCha.constant.PaymentMethod;
+import com.chrishsu.taiwanDivineCha.constant.StoreChain;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -42,15 +43,15 @@ public class CreateOrderRequest {
     @Size(max = 200, message = "宅配地址最多 200 個字。")
     private String deliveryAddress;
 
-    /** 超商取貨必填 (由門市選擇視窗帶入)。 */
-    @Size(max = 20, message = "取貨門市資料不正確，請重新選擇門市。")
+    /** 超商取貨必填：連鎖 (由門市選擇視窗帶入)。 */
+    private StoreChain pickupStoreChain;
+
+    /**
+     * 超商取貨必填：6 位數店號。伺服器以 (連鎖, 店號) 查 StoreCatalog，門市名稱與地址一律取自目錄，
+     * 不接受用戶端送來的名稱 / 地址 (避免竄改)。
+     */
+    @Pattern(regexp = "^\\d{6}$", message = "取貨門市資料不正確，請重新選擇門市。")
     private String pickupStoreId;
-
-    @Size(max = 100, message = "取貨門市資料不正確，請重新選擇門市。")
-    private String pickupStoreName;
-
-    @Size(max = 200, message = "取貨門市資料不正確，請重新選擇門市。")
-    private String pickupStoreAddress;
 
     @Size(max = 500, message = "備註最多 500 個字。")
     private String notes;

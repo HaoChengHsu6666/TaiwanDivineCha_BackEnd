@@ -27,6 +27,8 @@ public class OrderMapper {
         dto.setRecipientEmail(order.getRecipientEmail());
         dto.setRecipientPhone(order.getRecipientPhone());
         dto.setDeliveryAddress(order.getDeliveryAddress());
+        dto.setPickupStoreChain(order.getPickupStoreChain());
+        dto.setPickupStoreId(order.getPickupStoreId());
         dto.setPickupStoreName(order.getPickupStoreName());
         dto.setPickupStoreAddress(order.getPickupStoreAddress());
         dto.setNotes(order.getNotes());

@@ -3,6 +3,7 @@ package com.chrishsu.taiwanDivineCha.dto;
 import com.chrishsu.taiwanDivineCha.constant.DeliveryMethod;
 import com.chrishsu.taiwanDivineCha.constant.OrderStatus;
 import com.chrishsu.taiwanDivineCha.constant.PaymentMethod;
+import com.chrishsu.taiwanDivineCha.constant.StoreChain;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -19,6 +20,8 @@ public class OrderDto {
     private String recipientEmail;
     private String recipientPhone;
     private String deliveryAddress;
+    private StoreChain pickupStoreChain;
+    private String pickupStoreId;
     private String pickupStoreName;
     private String pickupStoreAddress;
     private String notes;

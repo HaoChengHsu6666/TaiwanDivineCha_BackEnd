@@ -24,6 +24,8 @@ import com.chrishsu.taiwanDivineCha.constant.OrderAction;
 import com.chrishsu.taiwanDivineCha.service.OrderActor;
 import com.chrishsu.taiwanDivineCha.service.OrderService;
 import com.chrishsu.taiwanDivineCha.service.OrderStatusService;
+import com.chrishsu.taiwanDivineCha.store.ConvenienceStore;
+import com.chrishsu.taiwanDivineCha.store.StoreCatalog;
 import com.chrishsu.taiwanDivineCha.util.WeightPricing;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -55,6 +57,7 @@ public class OrderServiceImpl implements OrderService {
     private final OrderMapper orderMapper;
     private final OrderNotificationPublisher notificationPublisher;
     private final OrderStatusService orderStatusService;
+    private final StoreCatalog storeCatalog;
     private final SecureRandom random = new SecureRandom();
 
     @Override
@@ -176,14 +179,16 @@ public class OrderServiceImpl implements OrderService {
                 throw badRequest("超商取貨僅提供取貨付款。");
             }
             String storeId = trimToNull(request.getPickupStoreId());
-            String storeName = trimToNull(request.getPickupStoreName());
-            String storeAddress = trimToNull(request.getPickupStoreAddress());
-            if (storeId == null || storeName == null || storeAddress == null) {
+            if (request.getPickupStoreChain() == null || storeId == null) {
                 throw badRequest("請選擇取貨門市。");
             }
-            order.setPickupStoreId(storeId);
-            order.setPickupStoreName(storeName);
-            order.setPickupStoreAddress(storeAddress);
+            // 名稱與地址一律以門市目錄為準 (不採用用戶端資料)；日後改接綠界物流地圖時，改由綠界回傳結果驗證
+            ConvenienceStore store = storeCatalog.find(request.getPickupStoreChain(), storeId)
+                    .orElseThrow(() -> badRequest("找不到此取貨門市，請重新選擇門市。"));
+            order.setPickupStoreChain(store.chain());
+            order.setPickupStoreId(store.storeId());
+            order.setPickupStoreName(store.name());
+            order.setPickupStoreAddress(store.address());
         }
         order.setDeliveryMethod(delivery);
         order.setPaymentMethod(payment);

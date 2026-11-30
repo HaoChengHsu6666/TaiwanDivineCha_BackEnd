@@ -23,7 +23,7 @@ class OrderEmailComposerTest {
     private static OrderMailSnapshot home(LocalDateTime deadline, String tracking, String cancelReason, boolean paid) {
         return new OrderMailSnapshot("20261129123456", "member@example.com", "王小明", CREATED,
                 DeliveryMethod.HOME_DELIVERY, PaymentMethod.ATM_TRANSFER, "王小明", "0912345678",
-                "台北市信義區市府路1號", null, null, "12345", 2401, deadline, tracking, cancelReason, paid,
+                "台北市信義區市府路1號", null, null, null, "12345", 2401, deadline, tracking, cancelReason, paid,
                 List.of(new OrderMailSnapshot.Item("凍頂烏龍", 600, 1000, 2, 2000),
                         new OrderMailSnapshot.Item("杉林溪青", 300, 401, 1, 401)));
     }
@@ -31,7 +31,7 @@ class OrderEmailComposerTest {
     private static OrderMailSnapshot pickup(String tracking) {
         return new OrderMailSnapshot("20261129654321", "member@example.com", "陳小華", CREATED,
                 DeliveryMethod.STORE_PICKUP, PaymentMethod.PAY_AT_PICKUP, "陳小華", "0987654321",
-                null, "7-ELEVEN 台北門市", "台北市信義區市府路1號", null, 250, null, tracking, null, false,
+                null, "109220", "7-ELEVEN 博愛門市", "台北市中正區博愛路40號", null, 250, null, tracking, null, false,
                 List.of(new OrderMailSnapshot.Item("凍頂烏龍", 150, 250, 1, 250)));
     }
 
@@ -55,7 +55,8 @@ class OrderEmailComposerTest {
         OrderEmailComposer.OrderEmail email = composer.compose(OrderNotificationType.CREATED, pickup(null));
 
         assertThat(email.html())
-                .contains("超商取貨付款", "7-ELEVEN 台北門市", "3 日內至門市付款 <strong>NT$ 250</strong>")
+                .contains("超商取貨付款", "7-ELEVEN 博愛門市", "3 日內至門市付款 <strong>NT$ 250</strong>")
+                .contains("取貨門市：7-ELEVEN 博愛門市（店號 109220） (台北市中正區博愛路40號)")
                 .doesNotContain("XXXXXXXX9876"); // 不需要匯款資訊
     }
 
@@ -75,7 +76,7 @@ class OrderEmailComposerTest {
         OrderEmailComposer.OrderEmail pickupEmail = composer.compose(OrderNotificationType.SHIPPED, pickup("711-PKG-001"));
         assertThat(pickupEmail.subject()).contains("出貨通知");
         assertThat(pickupEmail.html())
-                .contains("711-PKG-001", "7-ELEVEN 台北門市", "3 日內至門市付款", "逾期未取貨");
+                .contains("711-PKG-001", "7-ELEVEN 博愛門市（店號 109220）", "3 日內至門市付款", "逾期未取貨");
     }
 
     @Test
@@ -93,7 +94,7 @@ class OrderEmailComposerTest {
     void customerInputIsHtmlEscaped() {
         OrderMailSnapshot order = new OrderMailSnapshot("20261129000001", "member@example.com",
                 "<script>alert(1)</script>", CREATED, DeliveryMethod.HOME_DELIVERY, PaymentMethod.ATM_TRANSFER,
-                "<b>收件人</b>", "0912345678", "<img src=x onerror=alert(1)>", null, null, "12345", 100,
+                "<b>收件人</b>", "0912345678", "<img src=x onerror=alert(1)>", null, null, null, "12345", 100,
                 DEADLINE, null, "<a href=\"http://evil\">點我</a>", false, List.of());
 
         String created = composer.compose(OrderNotificationType.CREATED, order).html();

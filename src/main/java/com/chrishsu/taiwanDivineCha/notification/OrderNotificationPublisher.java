@@ -36,6 +36,7 @@ public class OrderNotificationPublisher {
                 order.getRecipientName(),
                 order.getRecipientPhone(),
                 order.getDeliveryAddress(),
+                order.getPickupStoreId(),
                 order.getPickupStoreName(),
                 order.getPickupStoreAddress(),
                 order.getAtmAccountLast5(),

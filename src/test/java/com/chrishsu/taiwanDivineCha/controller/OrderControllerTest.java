@@ -63,7 +63,8 @@ class OrderControllerTest {
     private static final String STORE_PICKUP_ORDER = """
             {"deliveryMethod":"STORE_PICKUP","paymentMethod":"PAY_AT_PICKUP",
              "recipientName":"王小明","recipientEmail":"buyer@example.com","recipientPhone":"0912345678",
-             "pickupStoreId":"711-001","pickupStoreName":"7-ELEVEN 台北門市","pickupStoreAddress":"台北市信義區市府路1號",
+             "pickupStoreChain":"SEVEN_ELEVEN","pickupStoreId":"109220",
+             "pickupStoreName":"假門市","pickupStoreAddress":"假地址",
              "deliveryAddress":"不該被存","atmAccountLast5":"99999"}
             """;
 
@@ -187,7 +188,11 @@ class OrderControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.paymentMethod").value("PAY_AT_PICKUP"))
                 .andExpect(jsonPath("$.totalAmount").value(250))
-                .andExpect(jsonPath("$.pickupStoreName").value("7-ELEVEN 台北門市"))
+                // 門市名稱與地址取自門市目錄，忽略用戶端送來的「假門市 / 假地址」
+                .andExpect(jsonPath("$.pickupStoreChain").value("SEVEN_ELEVEN"))
+                .andExpect(jsonPath("$.pickupStoreId").value("109220"))
+                .andExpect(jsonPath("$.pickupStoreName").value("7-ELEVEN 博愛門市"))
+                .andExpect(jsonPath("$.pickupStoreAddress").value("台北市中正區博愛路40號"))
                 .andExpect(jsonPath("$.deliveryAddress", nullValue()))
                 .andExpect(jsonPath("$.atmAccountLast5", nullValue()))
                 .andExpect(jsonPath("$.paymentDeadline", nullValue())); // 取貨付款沒有轉帳期限
@@ -239,9 +244,21 @@ class OrderControllerTest {
         mockMvc.perform(placeOrder(buyerToken, STORE_PICKUP_ORDER.replace("PAY_AT_PICKUP", "ATM_TRANSFER")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("超商取貨僅提供取貨付款。"));
-        mockMvc.perform(placeOrder(buyerToken, STORE_PICKUP_ORDER.replace("\"pickupStoreId\":\"711-001\",", "")))
+        mockMvc.perform(placeOrder(buyerToken, STORE_PICKUP_ORDER.replace("\"pickupStoreId\":\"109220\",", "")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("請選擇取貨門市。"));
+        mockMvc.perform(placeOrder(buyerToken, STORE_PICKUP_ORDER.replace("\"pickupStoreChain\":\"SEVEN_ELEVEN\",", "")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("請選擇取貨門市。"));
+        mockMvc.perform(placeOrder(buyerToken, STORE_PICKUP_ORDER.replace("109220", "999999"))) // 目錄中沒有
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("找不到此取貨門市，請重新選擇門市。"));
+        mockMvc.perform(placeOrder(buyerToken, STORE_PICKUP_ORDER.replace("SEVEN_ELEVEN", "FAMILY_MART"))) // 店號屬於別的連鎖
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("找不到此取貨門市，請重新選擇門市。"));
+        mockMvc.perform(placeOrder(buyerToken, STORE_PICKUP_ORDER.replace("109220", "711-001"))) // 舊的示範店號格式
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.pickupStoreId").value("取貨門市資料不正確，請重新選擇門市。"));
         mockMvc.perform(placeOrder(buyerToken, HOME_DELIVERY_ORDER.replace("HOME_DELIVERY", "delivery")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", containsString("資料格式不正確")));

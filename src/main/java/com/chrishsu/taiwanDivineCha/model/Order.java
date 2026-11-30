@@ -3,6 +3,7 @@ package com.chrishsu.taiwanDivineCha.model;
 import com.chrishsu.taiwanDivineCha.constant.DeliveryMethod;
 import com.chrishsu.taiwanDivineCha.constant.OrderStatus;
 import com.chrishsu.taiwanDivineCha.constant.PaymentMethod;
+import com.chrishsu.taiwanDivineCha.constant.StoreChain;
 import jakarta.persistence.*;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -65,7 +66,12 @@ public class Order {
     @Column(name = "delivery_address", length = 200)
     private String deliveryAddress;
 
-    /** 取貨門市 (STORE_PICKUP 才有)。 */
+    /** 取貨門市 (STORE_PICKUP 才有)：連鎖 + 店號 + 名稱 + 地址，皆為下單當下的快照。 */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "pickup_store_chain", length = 20)
+    private StoreChain pickupStoreChain;
+
     @Column(name = "pickup_store_id", length = 20)
     private String pickupStoreId;
 

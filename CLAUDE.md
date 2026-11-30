@@ -48,6 +48,8 @@ Runtime dependencies that must be running locally:
   - the last-admin guard → 409, tested by a service call with a stale admin principal;
   - two admins demoting each other concurrently → exactly one succeeds and one admin remains;
   - 404, 400 and no-op changes.
+- `store/CsvStoreCatalogTest`: a unit test of the bundled catalog (81 sample stores, 27 per chain, 6 cities). It covers filters by chain, city and district; keyword matching on name, address and store id (ignoring spaces, case, and 臺/台); the result cap; `find`; and CSV validation errors with line numbers.
+- `controller/StoreControllerTest`: the public `GET /api/stores` and `/api/stores/cities` (no auth), the filters, and 400 for an unknown chain.
 - `service/OrderExpiryServiceTest`: backdates `created_date` via `JdbcTemplate`. It checks that only overdue unpaid ATM orders are cancelled (with stock restored and a `SYSTEM` history row), and that running it again changes nothing.
 - `util/OrderTransitionsTest`: the status-flow table (allowed actions per delivery method and status).
 - `controller/ProductControllerTest`: the public catalog. It returns only active products in creation order, accepts `category` as a Chinese name or an enum name, and returns 404 with a Chinese message for hidden or unknown products.
@@ -68,7 +70,7 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 - `security/JwtAuthenticationFilter` reads `Authorization: Bearer <token>`, validates it via `security/JwtUtil` (secret/expiry from `jwt.secret`, `jwt.expiration.ms`), and sets the SecurityContext. An expired, malformed or badly signed token, or one for a deleted or unverified user, is **ignored** rather than thrown: the request continues unauthenticated, so public endpoints still work and protected ones return 401.
 - Controllers get the current user via `@AuthenticationPrincipal User user`.
 - `config/SecurityConfig` holds the route rules and the **only** CORS config. Don't add `@CrossOrigin` to controllers.
-  - Public: `/api/auth/` `login`, `register`, `validate-token`, `captcha`, `check-email`, `forgot-password`, `reset-password` and `validate-reset-token`, plus `/api/contactUs`, `/error`, and **GET only** on `/api/products/**` and `/api/categories/**`.
+  - Public: **GET** `/api/stores/**` (convenience-store lookup), and `/api/auth/` `login`, `register`, `validate-token`, `captcha`, `check-email`, `forgot-password`, `reset-password` and `validate-reset-token`, plus `/api/contactUs`, `/error`, and **GET only** on `/api/products/**` and `/api/categories/**`.
   - Non-GET `/api/products/**` and `/api/categories/**` require `ROLE_ADMIN` as a safety net (the public `ProductController` is read-only; product management lives under `/api/admin/products`).
   - `/api/admin/**` (back office) requires `ROLE_ADMIN`.
   - **Everything else requires a JWT**, so a new public endpoint must be added to this list.
@@ -110,7 +112,7 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
   - Inside the lock, `apply()` enforces two customer rules: the order must be the actor's own (otherwise 404, the same response as `getOrder`), and `OrderTransitions.customerCanCancel(status)` must hold. That rule is **only** `PENDING_PAYMENT`, which is stricter than admins: paid orders need a refund and a shipped 超商 parcel needs a return, so both stay admin-only. Any other status → 409.
   - Checking inside the lock means a customer cancel racing an admin `MARK_PAID` or the expiry job has exactly one winner.
   - `OrderDto.customerCancellable` exposes the rule so the frontend doesn't duplicate it.
-- **Offline payment only.** `HOME_DELIVERY` requires `ATM_TRANSFER`, a delivery address and `atmAccountLast5`. `STORE_PICKUP` requires `PAY_AT_PICKUP` and a pickup store (id, name, address). Fields for the other method are dropped. The server must **never** accept card numbers or full bank account numbers. Credit card must come later through a payment gateway's hosted page (e.g. ECPay).
+- **Offline payment only.** `HOME_DELIVERY` requires `ATM_TRANSFER`, a delivery address and `atmAccountLast5`. `STORE_PICKUP` requires `PAY_AT_PICKUP` plus `pickupStoreChain` and a 6-digit `pickupStoreId`. The store is looked up in the `StoreCatalog`: an unknown or mismatched (chain, id) → 400 「找不到此取貨門市，請重新選擇門市。」. The order snapshots the **catalog's** chain, id, name and address; client-sent names or addresses are ignored. Fields for the other method are dropped. The server must **never** accept card numbers or full bank account numbers. Credit card must come later through a payment gateway's hosted page (e.g. ECPay).
 - Order numbers are `yyyyMMdd` (Taipei time) + 6 random digits, unique. New orders start at `PENDING_PAYMENT` with a `CUSTOMER` history row.
 - **Status flow:** `util/OrderTransitions` is the only rule source.
   - 宅配 + ATM: `PENDING_PAYMENT → PAID → SHIPPED → COMPLETED`.
@@ -145,6 +147,16 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
   - If the actor is no longer an admin after the lock → 403.
   - The log line is `Admin <id> changed user <id> role X -> Y` (ids only, no email).
 - Roles are reloaded from the DB on every request, so a change takes effect on that user's next call.
+
+**Convenience stores (超商取貨)** (package `store/`, `StoreController`):
+- `StoreCatalog` is a read-only, in-memory directory. `CsvStoreCatalog` loads it at startup from `app.stores.catalog` (`STORE_CATALOG`, default `classpath:stores/convenience-stores.csv`).
+  - The CSV columns are `chain,storeId,name,city,district,address`; `#` lines are comments.
+  - It must have 6-digit ids, unique per chain, and a known `StoreChain` (`SEVEN_ELEVEN`, `FAMILY_MART`, `HI_LIFE`). Otherwise **startup fails** with the line number.
+- **The bundled CSV is SAMPLE data.** The cities, districts and road names are real, but the branch names, house numbers and store codes are generated and **not** verified real stores. A WARN is logged at startup while it is in use. Before launch, point `STORE_CATALOG` at an official store list, or switch to the ECPay logistics map.
+  - The ECPay map callback (signature-verified) returns chain, store id, name and address. It plugs into the same order columns, so only the source used to validate the store changes.
+- `GET /api/stores/cities[?chain=]` returns `[{city, districts}]` in catalog order.
+- `GET /api/stores?chain=&city=&district=&q=&limit=` returns at most `limit` results (default 100, max 200). `q` matches name, address or store id, case-insensitive, ignoring spaces, with 臺 treated as 台.
+- `Order.pickupStoreChain` is a VARCHAR column, also in `OrderDto` with `pickupStoreId`. Emails show 「名稱（店號 xxxxxx）」. Older orders made with the earlier mock picker have no chain.
 
 **Order notification emails** (package `notification/`):
 - `OrderServiceImpl.createOrder` and `OrderStatusServiceImpl.apply` call `OrderNotificationPublisher.publish(type, order)` **inside** their transaction. It snapshots the data the email needs (`OrderMailSnapshot`, built while lazy fields are still loadable) and publishes an `OrderNotificationEvent`.

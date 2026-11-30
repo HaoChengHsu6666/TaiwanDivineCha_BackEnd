@@ -21,7 +21,7 @@ import java.util.Map;
 @Slf4j
 @RestControllerAdvice(assignableTypes = {
         ProductController.class, AdminProductController.class, CartController.class,
-        OrderController.class, AdminOrderController.class, AdminUserController.class})
+        OrderController.class, AdminOrderController.class, AdminUserController.class, StoreController.class})
 public class ApiExceptionHandler {
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

@@ -83,7 +83,7 @@ public class OrderEmailComposer {
         String tracking = order.trackingNumber() != null ? esc(order.trackingNumber()) : "—";
         if (order.deliveryMethod() == DeliveryMethod.STORE_PICKUP) {
             paragraph(body, "物流單號：<strong>" + tracking + "</strong><br>"
-                    + "取貨門市：" + esc(order.pickupStoreName()) + " (" + esc(order.pickupStoreAddress()) + ")<br>"
+                    + "取貨門市：" + storeLabel(order) + " (" + esc(order.pickupStoreAddress()) + ")<br>"
                     + "商品送達門市後，請於 " + shop.getPickupPaymentDays() + " 日內至門市付款 <strong>"
                     + money(order.totalAmount()) + "</strong> 並取貨，逾期未取貨的商品將退回。");
         } else {
@@ -116,7 +116,7 @@ public class OrderEmailComposer {
         s.append("寄貨方式：").append(deliveryLabel(order.deliveryMethod())).append("<br>")
                 .append("收件人：").append(esc(order.recipientName())).append(" / ").append(esc(order.recipientPhone()));
         if (order.deliveryMethod() == DeliveryMethod.STORE_PICKUP) {
-            s.append("<br>取貨門市：").append(esc(order.pickupStoreName()))
+            s.append("<br>取貨門市：").append(storeLabel(order))
                     .append(" (").append(esc(order.pickupStoreAddress())).append(")");
         } else {
             s.append("<br>宅配地址：").append(esc(order.deliveryAddress()));
@@ -138,6 +138,12 @@ public class OrderEmailComposer {
         }
         body.append("</table>");
         paragraph(body, "<strong>總金額：" + money(order.totalAmount()) + "</strong>");
+    }
+
+    /** 門市名稱 + 店號，例如「7-ELEVEN 博愛門市（店號 109220）」(舊訂單可能沒有店號)。 */
+    private static String storeLabel(OrderMailSnapshot order) {
+        String name = esc(order.pickupStoreName());
+        return order.pickupStoreId() != null ? name + "（店號 " + esc(order.pickupStoreId()) + "）" : name;
     }
 
     private static void paragraph(StringBuilder body, String html) {
