@@ -55,6 +55,8 @@ public class SecurityConfig {
                         ).permitAll()
                         // --- 商品/分類：僅 GET 公開。商品管理在 /api/admin/products；此處非 GET 一律需 ADMIN (防呆) ---
                         .requestMatchers(HttpMethod.GET, "/api/products/**", "/api/categories/**").permitAll()
+                        // --- 上傳的商品圖片 (WebMvcConfig 提供 /uploads/**)：唯讀、公開 ---
+                        .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()
                         // --- 超商門市查詢 (結帳選門市)：唯讀、公開 ---
                         .requestMatchers(HttpMethod.GET, "/api/stores/**").permitAll()
                         .requestMatchers("/api/products/**", "/api/categories/**").hasRole(Role.ADMIN.name())

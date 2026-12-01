@@ -3,13 +3,17 @@ package com.chrishsu.taiwanDivineCha.controller;
 import com.chrishsu.taiwanDivineCha.constant.ProductCategory;
 import com.chrishsu.taiwanDivineCha.dto.ProductDto;
 import com.chrishsu.taiwanDivineCha.dto.admin.AdminProductRequest;
+import com.chrishsu.taiwanDivineCha.dto.admin.ImageUploadResponse;
 import com.chrishsu.taiwanDivineCha.dto.admin.ProductActiveRequest;
 import com.chrishsu.taiwanDivineCha.dto.admin.StockAdjustmentRequest;
 import com.chrishsu.taiwanDivineCha.service.AdminProductService;
+import com.chrishsu.taiwanDivineCha.storage.ProductImageStorage;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.net.URI;
 import java.util.List;
@@ -24,6 +28,7 @@ import java.util.List;
 public class AdminProductController {
 
     private final AdminProductService adminProductService;
+    private final ProductImageStorage productImageStorage;
 
     /** 例：GET /api/admin/products?q=烏龍&category=OOLONG_TEA&active=false */
     @GetMapping
@@ -31,6 +36,15 @@ public class AdminProductController {
                                    @RequestParam(required = false) ProductCategory category,
                                    @RequestParam(required = false) Boolean active) {
         return adminProductService.search(keyword, category, active);
+    }
+
+    /**
+     * 上傳商品圖片 (multipart，欄位 file)：只接受 JPEG / PNG / WebP、5 MB 以內 → {"url": "/uploads/products/<uuid>.<ext>"}。
+     * 回傳的網址可填入商品的主圖或細節圖；檔案由 GET /uploads/** 公開提供。
+     */
+    @PostMapping(value = "/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ImageUploadResponse uploadImage(@RequestParam("file") MultipartFile file) {
+        return new ImageUploadResponse(productImageStorage.store(file));
     }
 
     @GetMapping("/{id}")

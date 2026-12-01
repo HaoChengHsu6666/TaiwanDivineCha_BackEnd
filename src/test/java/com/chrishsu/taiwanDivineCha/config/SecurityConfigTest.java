@@ -77,6 +77,7 @@ class SecurityConfigTest {
         mockMvc.perform(get("/api/products/test-tea")).andExpect(passesSecurity());
         mockMvc.perform(get("/api/stores")).andExpect(passesSecurity());
         mockMvc.perform(get("/api/stores/cities")).andExpect(passesSecurity());
+        mockMvc.perform(get("/uploads/products/x.png")).andExpect(passesSecurity());
     }
 
     // --- Products: mutations need ADMIN ---
@@ -140,6 +141,7 @@ class SecurityConfigTest {
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/admin/products")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/admin/users")).andExpect(status().isUnauthorized());
+        mockMvc.perform(multipart("/api/admin/products/images")).andExpect(status().isUnauthorized());
         mockMvc.perform(json(put("/api/admin/users/1/role"), "{\"role\":\"ADMIN\"}")).andExpect(status().isUnauthorized());
         mockMvc.perform(json(post("/api/admin/products"), PRODUCT_JSON)).andExpect(status().isUnauthorized());
     }

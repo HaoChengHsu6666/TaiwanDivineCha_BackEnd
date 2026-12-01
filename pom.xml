@@ -59,6 +59,13 @@
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
 
+        <!-- 商品圖片上傳：讓 ImageIO 能讀取 WebP (JDK 內建只支援 JPEG / PNG / GIF / BMP)，用於驗證上傳檔案確實是圖片 -->
+        <dependency>
+            <groupId>com.twelvemonkeys.imageio</groupId>
+            <artifactId>imageio-webp</artifactId>
+            <version>3.12.0</version>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>

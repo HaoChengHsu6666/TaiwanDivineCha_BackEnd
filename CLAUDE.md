@@ -54,6 +54,14 @@ Runtime dependencies that must be running locally:
 - `util/OrderTransitionsTest`: the status-flow table (allowed actions per delivery method and status).
 - `controller/ProductControllerTest`: the public catalog. It returns only active products in creation order, accepts `category` as a Chinese name or an enum name, and returns 404 with a Chinese message for hidden or unknown products.
 - `controller/AdminProductControllerTest`: `/api/admin/products`. It covers 401/403, create (validation, trimming, duplicate id → 409), that update keeps the id and stock, stock changes by delta that never go below 0, and that a delisted product is hidden from the storefront and blocked in the cart (404) and at checkout (409). It also checks that the cart rejects unsupported weights and explains stock shortages.
+- `controller/AdminProductImageUploadTest`: `RANDOM_PORT` + MockMvc, with uploads in a temp dir (`@DynamicPropertySource app.upload.dir`). It covers:
+  - PNG, JPEG and WebP uploads stored as `<uuid>.<ext>` and served anonymously by `GET /uploads/...`, with a 30-day `Cache-Control` and `nosniff`;
+  - a path-traversal filename that ends up stored safely;
+  - the extension coming from the content, not the declared name;
+  - 400 for text renamed to `.png`, a GIF, a non-image MIME type, a truncated file, an empty file, and a missing part;
+  - 400 for oversized dimensions, rejected before decoding;
+  - 413 from the service check, and a **real Tomcat** 413 JSON for a 6 MB upload;
+  - 401/403, and 404 for an unknown file.
 - `support/OrderFixtures`: shared helper for order tests (users with a role, products, cart + `POST /api/orders`, and cleanup in FK order).
 - `notification/OrderEmailComposerTest`: a plain unit test of the order email content (items, totals, ATM account and deadline, pickup wording, tracking number, cancel reason and refund wording, HTML escaping).
 - `notification/OrderNotificationTest`: `EmailService` is `@MockBean`. It checks that an email goes to the **member account email** on create, paid, shipped and cancel (including the system expiry cancel); that complete sends none; that a rolled-back order sends none; and that a failing email keeps the order and status and never logs the address. Emails are async, so the test polls.
@@ -70,7 +78,7 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 - `security/JwtAuthenticationFilter` reads `Authorization: Bearer <token>`, validates it via `security/JwtUtil` (secret/expiry from `jwt.secret`, `jwt.expiration.ms`), and sets the SecurityContext. An expired, malformed or badly signed token, or one for a deleted or unverified user, is **ignored** rather than thrown: the request continues unauthenticated, so public endpoints still work and protected ones return 401.
 - Controllers get the current user via `@AuthenticationPrincipal User user`.
 - `config/SecurityConfig` holds the route rules and the **only** CORS config. Don't add `@CrossOrigin` to controllers.
-  - Public: **GET** `/api/stores/**` (convenience-store lookup), and `/api/auth/` `login`, `register`, `validate-token`, `captcha`, `check-email`, `forgot-password`, `reset-password` and `validate-reset-token`, plus `/api/contactUs`, `/error`, and **GET only** on `/api/products/**` and `/api/categories/**`.
+  - Public: **GET** `/uploads/**` (uploaded product images), **GET** `/api/stores/**` (convenience-store lookup), and `/api/auth/` `login`, `register`, `validate-token`, `captcha`, `check-email`, `forgot-password`, `reset-password` and `validate-reset-token`, plus `/api/contactUs`, `/error`, and **GET only** on `/api/products/**` and `/api/categories/**`.
   - Non-GET `/api/products/**` and `/api/categories/**` require `ROLE_ADMIN` as a safety net (the public `ProductController` is read-only; product management lives under `/api/admin/products`).
   - `/api/admin/**` (back office) requires `ROLE_ADMIN`.
   - **Everything else requires a JWT**, so a new public endpoint must be added to this list.
@@ -99,7 +107,8 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
   - `POST` create (`AdminProductRequest`, Chinese validation; duplicate id → 409);
   - `PUT /{id}` update, which never changes the id or stock;
   - `POST /{id}/stock {delta}`, an atomic `UPDATE ... stock + delta WHERE stock + delta >= 0` (going below 0 → 409), so it can't overwrite a concurrent order's decrement;
-  - `PUT /{id}/active {active}`.
+  - `PUT /{id}/active {active}`;
+  - `POST /images` (multipart `file`) → `{url: "/uploads/products/<uuid>.<ext>"}`. See **Image uploads** below.
   The frontend mirrors the rules in `core/validators/product-rules.ts`.
 - **Delisted products:** adding to the cart → 404; changing the quantity of an existing cart line → 409 (it can only be removed); `CartItemDto.active=false` lets the cart page warn; `POST /api/orders` → 409. Cart stock errors are 409 with a Chinese message stating the remaining stock.
 - `resources/sql/product.sql` holds the reference DDL plus the **seed data**: the 8 original products (previously hardcoded in the frontend), loaded with `INSERT IGNORE`, so re-running it never overwrites admin edits. Use it to seed a fresh database after Hibernate has created the tables.
@@ -133,6 +142,25 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
   - `POST /api/admin/orders/{n}/actions` takes `{action, trackingNumber?, note?}`.
 - Enum columns use `@JdbcTypeCode(SqlTypes.VARCHAR)`. Without it, Hibernate 6 creates MySQL `ENUM(...)` columns, and `ddl-auto=update` won't widen them when a new enum value is added.
 - The rules are mirrored in frontend `core/validators/order-rules.ts` (mobile `^09\d{8}$`, last-5 `^\d{5}$`, lengths), so change both.
+
+**Image uploads** (`storage/ProductImageStorage`, `config/WebMvcConfig`):
+- **Validation, in order:**
+  1. The file isn't empty.
+  2. The size is within `spring.servlet.multipart.max-file-size` (5 MB), otherwise 413.
+  3. The declared MIME type is JPEG, PNG or WebP.
+  4. The **actual format is detected from the bytes** with ImageIO readers, so a renamed text file or GIF → 400.
+  5. The dimensions are read **before** decoding (≤ 10000 px per side, ≤ 36 MP) to block decompression bombs.
+  6. The whole image is decoded once with subsampling to prove it's readable.
+- **WebP** needs `com.twelvemonkeys.imageio:imageio-webp`, because the JDK can't read it. The constructor calls `ImageIO.scanForPlugins()`.
+- **Storage:** files go to `<app.upload.dir>/products/<UUID>.<ext>`.
+  - `APP_UPLOAD_DIR` defaults to `./uploads` relative to the working directory, and is git-ignored.
+  - The extension comes from the detected format. The original filename is never used. The resolved path is checked to stay inside the dir.
+  - Metadata (EXIF) is **not** stripped: the original bytes are stored.
+- **Serving:** `WebMvcConfig` serves `/uploads/**` from that dir with a 30-day public cache (UUID names never change). Security permits anonymous GET. A production reverse proxy must forward `/uploads/**` as well as `/api/**`.
+- **The 413 path needs two settings:**
+  - `spring.servlet.multipart.resolve-lazily=true`. Without it, multipart parsing happens before the handler is known and the controller-scoped `ApiExceptionHandler` can't map `MaxUploadSizeExceededException` to 413.
+  - `server.tomcat.max-swallow-size=20MB`, so Tomcat reads the rest of an oversized body instead of dropping the connection.
+  Both are in the main and test properties.
 
 **Members & roles (back office)** (`AdminUserController` → `AdminUserServiceImpl`):
 - `GET /api/admin/users?q=&role=&page=&size=` returns `PageResponse<AdminUserDto>`, newest first.
@@ -176,6 +204,6 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 
 **Contact form:** `POST /api/contactUs` binds `dto/ContactUsRequest` (validated, with Chinese messages; lengths follow `sql/contact_us.sql`), never the `ContactUs` entity, so clients can't set `id` and overwrite rows. Responses are `ApiResponse {success, message}`, including the 400 validation errors.
 
-**Error handling:** there is no global `@ControllerAdvice`. `AuthController` and `ContactUsController` each have local `@ExceptionHandler`s for validation errors. `controller/ApiExceptionHandler` is a `@RestControllerAdvice` scoped to `ProductController`, `AdminProductController`, `CartController`, `OrderController` and `AdminOrderController`. It maps validation errors, `ResponseStatusException` (its reason), unreadable JSON or an unknown enum, and bad query-parameter types to `{message}`. Throw `ResponseStatusException` with a Chinese reason from services behind those controllers. `AuthController` returns 400 `{message: <first error>, errors: {field: message}}`, and the frontend shows `message`. Keep user-facing messages in Chinese. Custom exceptions live in `exception/`.
+**Error handling:** there is no global `@ControllerAdvice`. `AuthController` and `ContactUsController` each have local `@ExceptionHandler`s for validation errors. `controller/ApiExceptionHandler` is a `@RestControllerAdvice` scoped to `ProductController`, `AdminProductController`, `CartController`, `OrderController` and `AdminOrderController`. It maps validation errors, `ResponseStatusException` (its reason), unreadable JSON or an unknown enum, bad query-parameter types, oversized uploads (413), and a missing or broken multipart part to `{message}`. Throw `ResponseStatusException` with a Chinese reason from services behind those controllers. `AuthController` returns 400 `{message: <first error>, errors: {field: message}}`, and the frontend shows `message`. Keep user-facing messages in Chinese. Custom exceptions live in `exception/`.
 
 **Logging:** use Lombok `@Slf4j`, never `System.out`/`System.err`. Never log tokens (JWT, verification, reset), captcha text, passwords, email addresses, or whole request DTOs (orders contain recipient personal data); log the user id instead. `RegistrationRecoveryTest` asserts some of this. SQL and Spring Security debug logging are off by default; turn them on with `SHOW_SQL=true` / `SECURITY_LOG_LEVEL=DEBUG` in `.env`.
