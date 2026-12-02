@@ -17,12 +17,12 @@ mvn test                     # run all tests
 mvn test -Dtest=ClassName#methodName   # run one test
 ```
 
-**Configuration / secrets:** `application.properties` holds no secrets, only `${ENV_VAR}` placeholders. It also imports `./.env` (`spring.config.import=optional:file:.env[.properties]`), so for local runs copy `.env.example` → `.env` (git-ignored) in the backend root. Real environment variables override `.env`. Required, with no default: `DB_PASSWORD`, `GMAIL_USERNAME`, `GMAIL_APP_PASSWORD`, `JWT_SECRET`. `JWT_SECRET` must be **Base64** and at least 256 bits, because `JwtUtil` Base64-decodes it (`openssl rand -base64 64`). The optional ones and their defaults are listed in `.env.example` (including `ORDER_UNPAID_EXPIRY_DAYS`, `ORDER_EXPIRY_JOB_ENABLED` and `ORDER_EXPIRY_CRON` for the unpaid-order job). Never put real values back into `application.properties`.
+**Configuration / secrets:** `application.properties` holds no secrets, only `${ENV_VAR}` placeholders. It also imports `./.env` (`spring.config.import=optional:file:.env[.properties]`), so for local runs copy `.env.example` → `.env` (git-ignored) in the backend root. Real environment variables override `.env`. Required, with no default: `DB_PASSWORD` and `JWT_SECRET`, plus the mail settings for the chosen provider: `GMAIL_USERNAME` + `GMAIL_APP_PASSWORD` for `MAIL_PROVIDER=smtp` (default), or `BREVO_API_KEY` + `MAIL_FROM_EMAIL` (falls back to `GMAIL_USERNAME`) for `brevo` (see **Email delivery**). `JWT_SECRET` must be **Base64** and at least 256 bits, because `JwtUtil` Base64-decodes it (`openssl rand -base64 64`). The optional ones and their defaults are listed in `.env.example` (including `ORDER_UNPAID_EXPIRY_DAYS`, `ORDER_EXPIRY_JOB_ENABLED` and `ORDER_EXPIRY_CRON` for the unpaid-order job). Never put real values back into `application.properties`.
 
 Runtime dependencies that must be running locally:
 - MySQL (`DB_HOST`:`DB_PORT`, default `localhost:3306`), database `taiwan_divine_cha`
 - Redis (default `localhost:6379`; stores login captchas under `captcha:<id>` keys)
-- Gmail SMTP: `spring.mail.test-connection=true`, so startup fails if SMTP is unreachable or the credentials are wrong. The email sender address is `spring.mail.username`.
+- Gmail SMTP (default `MAIL_PROVIDER=smtp`): `mail.test-connection` (`MAIL_TEST_CONNECTION`, default true) checks it at startup, so startup fails if SMTP is unreachable or the credentials are wrong. The sender address is `spring.mail.username`. Not needed with `MAIL_PROVIDER=brevo`.
 
 **Deployment (Docker → Render / Railway):**
 - `Dockerfile` is multi-stage: `maven:3.9-eclipse-temurin-17` runs `mvn package -DskipTests` (dependencies are cached in their own layer), then the `eclipse-temurin:17-jre-jammy` runtime takes over.
@@ -33,7 +33,8 @@ Runtime dependencies that must be running locally:
   - `server.port=${PORT:${SERVER_PORT:8080}}`.
   - `DB_URL` (a full JDBC URL) or `DB_HOST`/`DB_PORT`/`DB_NAME`, plus `DB_SSL_MODE` (default `PREFERRED`; set `REQUIRED` for a managed MySQL that enforces TLS).
   - `REDIS_PASSWORD` and `REDIS_SSL` (`true` for Upstash).
-  - `MAIL_HOST`/`MAIL_PORT`/`MAIL_TEST_CONNECTION`.
+  - `MAIL_HOST`/`MAIL_PORT`/`MAIL_TEST_CONNECTION` (SMTP only).
+  - **Mail on Render:** the free tier blocks outbound SMTP (25/465/587), so set `MAIL_PROVIDER=brevo` + `BREVO_API_KEY` + `MAIL_FROM_EMAIL` (a sender verified in Brevo); `GMAIL_*` can then stay unset.
   - `CORS_ALLOWED_ORIGINS` (comma separated; `setAllowedOriginPatterns`, so `https://x-*.vercel.app` works; default `FRONTEND_URL`).
 - **Uploads:** a container's filesystem is ephemeral. Mount a persistent disk or volume at `/app/uploads`, or uploaded images disappear on every deploy.
 - **Health check:** `GET /api/health` → `200 {"status":"UP"}` (`HealthController`, public, no DB query). Set it as the platform's health check path.
@@ -47,7 +48,7 @@ Runtime dependencies that must be running locally:
     - It is checked at startup (`InitialAdminRunner`, `@Order(2)`) and when the email verification completes in `AuthServiceImpl.resetPassword` (not on a plain password reset).
     - Logs contain only the user id.
 
-**Tests** (JUnit 5, `spring-boot-starter-test`, H2 test-scoped). `src/test/resources/application.properties` **replaces** the main properties file on the test classpath, so any new property the app needs at startup must be added there too. It defines H2 (`MODE=MySQL`), a dummy `jwt.secret`, `app.frontend.*`, mail with `test-connection=false`, `app.orders.expiry-job.enabled=false` (no scheduler in tests), `app.seed.products.enabled=false` and a blank `app.initial-admin-email`. Redis is configured but never contacted unless a test exercises captcha logic.
+**Tests** (JUnit 5, `spring-boot-starter-test`, H2 test-scoped). `src/test/resources/application.properties` **replaces** the main properties file on the test classpath, so any new property the app needs at startup must be added there too. It defines H2 (`MODE=MySQL`), a dummy `jwt.secret`, `app.frontend.*`, mail (`mail.provider=smtp` against a dead `localhost:2525`, `mail.test-connection=false`, blank Brevo/sender settings), `app.orders.expiry-job.enabled=false` (no scheduler in tests), `app.seed.products.enabled=false` and a blank `app.initial-admin-email`. Redis is configured but never contacted unless a test exercises captcha logic.
 - `SecurityConfigTest`: `@SpringBootTest` + MockMvc with all services `@MockBean`'d. It asserts each route rule and CORS. Unauthenticated requests get **401** (`HttpStatusEntryPoint`); authenticated but under-privileged requests get **403**. Update this test whenever you change `SecurityConfig`.
 - `security/AuthFlowTest`: real users in H2 and the real filter chain (only captcha validation is mocked). It covers login status codes and messages, and expired/malformed/orphaned JWTs on protected, public and login endpoints, plus `validate-token`. Protected-endpoint checks use `GET /api/cart`, which creates a cart row, so delete carts before users in cleanup.
 - `service/RegistrationRecoveryTest`: resending verification email for unverified accounts (register, forgot-password, cooldown, old link invalidated) and log hygiene via `OutputCaptureExtension`. `EmailService` is `@MockBean`.
@@ -91,6 +92,11 @@ Runtime dependencies that must be running locally:
 - `controller/ContactUsControllerTest`: DTO validation messages, and that a client-supplied `id` can't overwrite an existing row.
 - `bootstrap/ProductSeederTest`: an empty table gets the 8 teas (active, in `product.sql` order via `GET /api/products`); a second run never overwrites edits; any existing product (even delisted) skips the seed; `products.json` matches `product.sql` (id, name, category, image, price, stock).
 - `bootstrap/InitialAdminTest` (`app.initial-admin-email=  Boss@Example.COM `): verification promotes the configured email (case-insensitive) and logs only the id; other emails, an existing admin, or a plain password reset don't promote; startup promotes a verified account, waits for an unverified one, doesn't re-promote after a demotion, and a blank setting is off.
+- `mail/BrevoMailTransportTest` (no Spring; `MockRestServiceServer` bound to a `RestClient.Builder`): the exact JSON payload, `api-key`/`Content-Type`/`Accept` headers and URL; the verification template sent through Brevo; a blank sender name omitted; 400 (addresses in Brevo's message redacted), 401 (an echoed API key redacted), 502 with an HTML body (status only), and a timeout all become a `MailDeliveryException` with no cause. Logs never contain an address or the key, even with RestClient DEBUG logging on (request records redact their `toString()`).
+- `mail/SmtpMailTransportTest` (mock `JavaMailSender`): EmailServiceImpl still hands a `MimeMessage` to `JavaMailSender` (from, to, UTF-8 subject, HTML unchanged); SMTP errors containing an address become `SMTP delivery failed (<exception types>)`.
+- `mail/MailConfigTest` (`ApplicationContextRunner`, only `MailConfig`, an unreachable `JavaMailSenderImpl`): smtp is the default; smtp with `mail.test-connection=true` fails startup; brevo with blank Gmail credentials and the check on still starts (never connects); the sender falls back to `spring.mail.username` and the default name; a missing API key, a missing sender or an unknown provider fails fast.
+- `mail/BrevoProviderStartupTest`: the whole app boots with `mail.provider=brevo`, blank Gmail credentials and `mail.test-connection=true` against the dead test SMTP port.
+- `notification/OrderNotificationListenerTest`: the failure log shows a `MailDeliveryException`'s (sanitized) message, and only the type for anything else.
 - `UserTest`: role → authority mapping. `TaiwanDivineChaApplicationTests`: context load.
 
 ## Architecture
@@ -217,7 +223,7 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 **Order notification emails** (package `notification/`):
 - `OrderServiceImpl.createOrder` and `OrderStatusServiceImpl.apply` call `OrderNotificationPublisher.publish(type, order)` **inside** their transaction. It snapshots the data the email needs (`OrderMailSnapshot`, built while lazy fields are still loadable) and publishes an `OrderNotificationEvent`.
 - `OrderNotificationListener` is `@Async` + `@TransactionalEventListener(AFTER_COMMIT)`. It only sends after a successful commit, so a rolled-back order (out of stock, etc.) never emails. It runs on Spring Boot's task executor (`config/AsyncConfig` enables `@Async`), so SMTP latency or failure never delays the response or rolls anything back.
-- Failures are caught and logged as `Order <n> <TYPE> email failed (<ExceptionClass>)`. The exception message is never logged, because SMTP errors often contain the recipient address. `EmailService.sendHtmlEmail` itself doesn't log.
+- Failures are caught and logged as `Order <n> <TYPE> email failed (<detail>)`. The detail is the message of a `MailDeliveryException` in the cause chain (already sanitized: provider, HTTP status, Brevo error code), otherwise only the exception class, because other exception messages (SMTP errors) often contain the recipient address. `EmailService.sendHtmlEmail` itself doesn't log.
 - **Events:**
   - `CREATED`: items, total, and ATM account plus `paymentDeadline`, or the pickup-store instructions.
   - `PAID` (`MARK_PAID`).
@@ -229,6 +235,14 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 - The ATM account and pickup days come from `config/ShopPaymentInfo` (`SHOP_ATM_*`, `SHOP_PICKUP_PAYMENT_DAYS` env vars; the defaults are the masked placeholder). Keep it in sync with frontend `core/constants/shop-payment.ts`.
 
 **Schema:** `spring.jpa.hibernate.ddl-auto=update`, so Hibernate evolves the schema from the entities. The SQL files in `src/main/resources/sql/` (and the older `src/main/java/.../sql/`) are reference DDL and are not executed automatically. Timestamps are set via `@PrePersist`/`@PreUpdate` (JPA auditing is not enabled), and the timezone is Asia/Taipei (GMT+8).
+
+**Email delivery** (package `mail/`):
+- `EmailService` / `EmailServiceImpl` own the content (subjects and HTML templates) and keep their signatures. `EmailServiceImpl` hands an `OutgoingEmail` to the one `MailTransport` bean, which only delivers it, synchronously. Async behaviour belongs to the callers: order notifications are `@Async`; verification/reset emails are sent inside the request, and a failure is a 500 that rolls back the token.
+- `MailConfig` picks the transport from `mail.provider` (`MAIL_PROVIDER`, case-insensitive, default `smtp`; any other value fails startup):
+  - `smtp` → `SmtpMailTransport`: the original `JavaMailSender` behaviour (Gmail, from = `spring.mail.username`). The startup connection check is done here when `mail.test-connection` (`MAIL_TEST_CONNECTION`) is true. It is deliberately **not** `spring.mail.test-connection`, because Spring Boot's validator would also connect in brevo mode. A blank `GMAIL_USERNAME` fails startup.
+  - `brevo` → `BrevoMailTransport`: `POST https://api.brevo.com/v3/smtp/email` through `RestClient` (Boot's builder, JDK HttpClient, 5 s connect / 10 s read timeout), with headers `api-key` (`BREVO_API_KEY`), `Content-Type`/`Accept: application/json` and body `{sender:{name,email}, to:[{email}], subject, htmlContent}`. The sender is `mail.from.email` (`MAIL_FROM_EMAIL`; blank → `spring.mail.username`) and must be a sender or domain verified in Brevo. The name is `mail.from.name` (`MAIL_FROM_NAME`; blank → `MailConfig.DEFAULT_FROM_NAME` 「好神茶廠 TaiwanDivineCha」). It never touches SMTP, so `GMAIL_*` may be blank and `MAIL_TEST_CONNECTION=true` is ignored. A missing API key or sender fails startup.
+  - `.env` is read as ISO-8859-1, so a Chinese `MAIL_FROM_NAME` must be a real environment variable.
+- **Privacy:** every transport failure becomes a `MailDeliveryException` whose message holds only the provider, the HTTP status or exception type chain, and Brevo's `code`/`message`. In those, the recipient, the sender, the API key and anything email-shaped are replaced, control characters are stripped, and the text is capped at 200 characters. It has **no cause**, because SMTP/HTTP exceptions carry addresses or raw response bodies and Spring prints causes. `OutgoingEmail` and the Brevo request records redact addresses in `toString()`, because RestClient logs request bodies at DEBUG. `EmailServiceImpl` logs auth-email failures as `Failed to send <kind> email via <provider>: <sanitized message>`.
 
 **Contact form:** `POST /api/contactUs` binds `dto/ContactUsRequest` (validated, with Chinese messages; lengths follow `sql/contact_us.sql`), never the `ContactUs` entity, so clients can't set `id` and overwrite rows. Responses are `ApiResponse {success, message}`, including the 400 validation errors.
 
