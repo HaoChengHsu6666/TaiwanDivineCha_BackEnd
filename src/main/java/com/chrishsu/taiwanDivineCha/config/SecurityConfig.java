@@ -1,6 +1,7 @@
 package com.chrishsu.taiwanDivineCha.config;
 
 import com.chrishsu.taiwanDivineCha.constant.Role;
+import com.chrishsu.taiwanDivineCha.controller.AuthController;
 import com.chrishsu.taiwanDivineCha.security.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,7 +21,6 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.Arrays;
-import java.util.Collections;
 
 @Configuration
 @EnableWebSecurity
@@ -30,9 +30,12 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthFilter;
     private final AuthenticationProvider authenticationProvider;
 
-    // 允許跨域的前端來源 (application.properties: app.frontend.url ← FRONTEND_URL)
-    @Value("${app.frontend.url}")
-    private String frontendUrl;
+    /**
+     * 允許跨域的前端來源 (逗號分隔，可用萬用字元，例如 https://taiwan-divine-cha-*.vercel.app 給 Vercel preview)。
+     * application.properties: app.cors.allowed-origins ← CORS_ALLOWED_ORIGINS，預設等於 FRONTEND_URL。
+     */
+    @Value("${app.cors.allowed-origins:${app.frontend.url}}")
+    private String allowedOrigins;
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -57,6 +60,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/products/**", "/api/categories/**").permitAll()
                         // --- 上傳的商品圖片 (WebMvcConfig 提供 /uploads/**)：唯讀、公開 ---
                         .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()
+                        // 健康檢查 (Render / Railway health check)
+                        .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
                         // --- 超商門市查詢 (結帳選門市)：唯讀、公開 ---
                         .requestMatchers(HttpMethod.GET, "/api/stores/**").permitAll()
                         .requestMatchers("/api/products/**", "/api/categories/**").hasRole(Role.ADMIN.name())
@@ -77,11 +82,14 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(Collections.singletonList(frontendUrl));
+        configuration.setAllowedOriginPatterns(Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .toList());
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(Arrays.asList("Authorization", "Content-Type", "X-Requested-With", "Accept"));
         configuration.setAllowCredentials(true);
-        configuration.setExposedHeaders(Arrays.asList("Authorization"));
+        configuration.setExposedHeaders(Arrays.asList("Authorization", AuthController.CAPTCHA_ID_HEADER));
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);

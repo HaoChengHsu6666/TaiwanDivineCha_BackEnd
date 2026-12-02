@@ -1,0 +1,146 @@
+[
+  {
+    "id": "sanxia-biluochun",
+    "name": "三峽碧螺春綠",
+    "category": "GREEN_TEA",
+    "imageUrl": "assets/products/sanxia-biluochun.jpg",
+    "detailImages": [],
+    "description": "這是一款來自三峽的頂級碧螺春綠茶，茶葉鮮嫩，香氣清雅，口感甘醇。",
+    "price": 800,
+    "stock": 100,
+    "weight": "150g",
+    "features": [
+      "手工採摘",
+      "清香甘醇",
+      "高山綠茶"
+    ],
+    "origin": "台灣三峽",
+    "createdDate": "2025-01-01T00:00:00"
+  },
+  {
+    "id": "shanlinxi-qing",
+    "name": "杉林溪青",
+    "category": "CHIN_TEA",
+    "imageUrl": "assets/products/shanlinxi-qing.jpg",
+    "detailImages": [],
+    "description": "杉林溪高山烏龍茶，茶湯金黃明亮，帶有獨特的花果香，喉韻悠長。",
+    "price": 1200,
+    "stock": 100,
+    "weight": "150g",
+    "features": [
+      "高山烏龍",
+      "花果香",
+      "喉韻悠長"
+    ],
+    "origin": "台灣杉林溪",
+    "createdDate": "2025-01-01T00:00:01"
+  },
+  {
+    "id": "dongding-oolong",
+    "name": "凍頂烏龍",
+    "category": "OOLONG_TEA",
+    "imageUrl": "assets/products/dongding-oolong.jpg",
+    "detailImages": [],
+    "description": "經典凍頂烏龍，茶葉緊實，發酵程度適中，香氣濃郁，口感醇厚回甘。",
+    "price": 950,
+    "stock": 100,
+    "weight": "150g",
+    "features": [
+      "傳統工藝",
+      "濃郁醇厚",
+      "回甘"
+    ],
+    "origin": "台灣鹿谷",
+    "createdDate": "2025-01-01T00:00:02"
+  },
+  {
+    "id": "beipu-oriental-beauty",
+    "name": "北埔東方美人",
+    "category": "BLACK_TEA",
+    "imageUrl": "assets/products/beipu-oriental-beauty.jpg",
+    "detailImages": [],
+    "description": "獨具蜜香和熟果香的東方美人茶，茶湯橙紅，滋味醇厚甘潤。",
+    "price": 1500,
+    "stock": 100,
+    "weight": "75g",
+    "features": [
+      "小綠葉蟬",
+      "蜜香",
+      "熟果香"
+    ],
+    "origin": "台灣北埔",
+    "createdDate": "2025-01-01T00:00:03"
+  },
+  {
+    "id": "sun-moon-lake-ruby",
+    "name": "日月潭紅玉",
+    "category": "BLACK_TEA",
+    "imageUrl": "assets/products/sun-moon-lake-ruby.jpg",
+    "detailImages": [],
+    "description": "台灣特有紅茶品種，帶有天然肉桂和薄荷香氣，茶湯紅艷，口感溫潤。",
+    "price": 700,
+    "stock": 100,
+    "weight": "100g",
+    "features": [
+      "台茶18號",
+      "肉桂薄荷香",
+      "溫潤"
+    ],
+    "origin": "台灣日月潭",
+    "createdDate": "2025-01-01T00:00:04"
+  },
+  {
+    "id": "Mucha_Tieguanyin",
+    "name": "木柵鐵觀音",
+    "category": "OOLONG_TEA",
+    "imageUrl": "assets/products/Mucha_Tieguanyin.jpg",
+    "detailImages": [],
+    "description": "傳統木柵鐵觀音，經過重發酵和足夠的烘焙，茶湯醇厚，帶有獨特的火香和觀音韻。",
+    "price": 1000,
+    "stock": 100,
+    "weight": "150g",
+    "features": [
+      "傳統工藝",
+      "濃郁焙火香",
+      "觀音韻"
+    ],
+    "origin": "台灣木柵",
+    "createdDate": "2025-01-01T00:00:05"
+  },
+  {
+    "id": "Alishan_Jinxuan_Tea",
+    "name": "阿里山金萱",
+    "category": "CHIN_TEA",
+    "imageUrl": "assets/products/Alishan_Jinxuan_Tea.jpg",
+    "detailImages": [],
+    "description": "來自阿里山高海拔的金萱茶，茶湯清澈，帶有獨特的奶香味和淡淡的花香，口感滑潤甘甜。",
+    "price": 900,
+    "stock": 100,
+    "weight": "150g",
+    "features": [
+      "高山金萱",
+      "天然奶香",
+      "清甜滑潤"
+    ],
+    "origin": "台灣阿里山",
+    "createdDate": "2025-01-01T00:00:06"
+  },
+  {
+    "id": "Lishan_Green_Tea",
+    "name": "梨山烏龍綠",
+    "category": "GREEN_TEA",
+    "imageUrl": "assets/products/Lishan_Green_Tea.jpg",
+    "detailImages": [],
+    "description": "梨山烏龍綠，結合了綠茶的鮮爽和烏龍茶的醇厚，口感清雅回甘，帶有高山獨有的冷礦味。",
+    "price": 1300,
+    "stock": 100,
+    "weight": "150g",
+    "features": [
+      "高山茶",
+      "清雅回甘",
+      "冷礦味"
+    ],
+    "origin": "台灣梨山",
+    "createdDate": "2025-01-01T00:00:07"
+  }
+]

@@ -111,6 +111,29 @@ class AuthFlowTest {
     // --- Login error handling ---
 
     @Test
+    void captchaIdTravelsInHeaderAndLoginBodyForCrossOriginDeployments() throws Exception {
+        given(authService.generateCaptcha()).willReturn(java.util.Map.of("captchaId", "header-captcha-id", "base64Image", "data:image/png;base64,AAAA"));
+        given(authService.validateCaptcha(eq("header-captcha-id"), eq(GOOD_CAPTCHA))).willReturn(true);
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/auth/captcha")
+                        .header("Origin", "http://localhost:4200"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("X-Captcha-Id", "header-captcha-id"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Access-Control-Expose-Headers", org.hamcrest.Matchers.containsString("X-Captcha-Id")));
+
+        // 沒有 cookie (跨網域時瀏覽器不會送)，只靠請求本文的 captchaId 也能登入
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"%s","captcha":"%s","captchaId":"header-captcha-id"}
+                                """.formatted(VERIFIED_EMAIL, PASSWORD, GOOD_CAPTCHA)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").exists());
+    }
+
+    @Test
     void loginSucceedsWithCorrectCredentials() throws Exception {
         mockMvc.perform(login(VERIFIED_EMAIL, PASSWORD, GOOD_CAPTCHA))
                 .andExpect(status().isOk())

@@ -74,7 +74,10 @@ public class Product {
   // createdDate 通常不提供 setter，因為它在創建時自動設定
   @PrePersist
   protected void onCreate() {
-    this.createdDate = LocalDateTime.now();
+    // 預設商品 (ProductSeeder) 會帶固定的建立時間以維持排列順序；其他情況為現在時間
+    if (this.createdDate == null) {
+      this.createdDate = LocalDateTime.now();
+    }
     this.lastModifiedDate = LocalDateTime.now();
   }
 

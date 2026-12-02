@@ -78,6 +78,9 @@ class SecurityConfigTest {
         mockMvc.perform(get("/api/stores")).andExpect(passesSecurity());
         mockMvc.perform(get("/api/stores/cities")).andExpect(passesSecurity());
         mockMvc.perform(get("/uploads/products/x.png")).andExpect(passesSecurity());
+        mockMvc.perform(get("/api/health"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.status").value("UP"));
     }
 
     // --- Products: mutations need ADMIN ---

@@ -1,0 +1,16 @@
+# 只需要 pom.xml 與 src/；其餘不送進 build context
+target/
+uploads/
+.git/
+.github/
+.idea/
+.vscode/
+*.iml
+*.log
+HELP.md
+CLAUDE.md
+
+# 密鑰只由平台的環境變數提供，絕不進映像檔
+.env
+.env.*
+!.env.example

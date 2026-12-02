@@ -82,12 +82,16 @@ public class AuthController {
    * @param loginRequest 登入請求 DTO
    * @return 登入響應 (AuthenticationResponse：JWT Token 與 isProfileCompleted)
    */
+  /** GET /captcha 回傳驗證碼 id 的標頭 (SecurityConfig 的 CORS 設定會 expose)。 */
+  public static final String CAPTCHA_ID_HEADER = "X-Captcha-Id";
+
   @PostMapping("/login")
   public ResponseEntity<?> loginUser(@Valid @RequestBody LoginRequest loginRequest,
                                      HttpServletRequest request) {
-    // --- 驗證碼 (captchaId 由 GET /captcha 以 HttpOnly Cookie 下發) ---
-    String captchaId = null;
-    if (request.getCookies() != null) {
+    // --- 驗證碼：captchaId 優先取登入請求中的值 (GET /captcha 的 X-Captcha-Id 標頭)，沒有才讀 cookie ---
+    String captchaId = loginRequest.getCaptchaId() != null && !loginRequest.getCaptchaId().isBlank()
+            ? loginRequest.getCaptchaId().trim() : null;
+    if (captchaId == null && request.getCookies() != null) {
       for (Cookie cookie : request.getCookies()) {
         if ("captchaId".equals(cookie.getName())) {
           captchaId = cookie.getValue();
@@ -240,6 +244,8 @@ public class AuthController {
               .build();
 
       response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+      // 跨網域部署時 cookie 會被當成第三方 cookie 擋掉，所以也以標頭提供 (CORS 已 expose)，前端登入時放進請求本文
+      response.addHeader(CAPTCHA_ID_HEADER, captchaId);
 
       // 返回 Base64 編碼的圖片字符串
       return ResponseEntity.ok(base64Image); // 200 OK

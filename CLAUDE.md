@@ -24,7 +24,30 @@ Runtime dependencies that must be running locally:
 - Redis (default `localhost:6379`; stores login captchas under `captcha:<id>` keys)
 - Gmail SMTP: `spring.mail.test-connection=true`, so startup fails if SMTP is unreachable or the credentials are wrong. The email sender address is `spring.mail.username`.
 
-**Tests** (JUnit 5, `spring-boot-starter-test`, H2 test-scoped). `src/test/resources/application.properties` **replaces** the main properties file on the test classpath, so any new property the app needs at startup must be added there too. It defines H2 (`MODE=MySQL`), a dummy `jwt.secret`, `app.frontend.*`, mail with `test-connection=false`, and `app.orders.expiry-job.enabled=false` (no scheduler in tests). Redis is configured but never contacted unless a test exercises captcha logic.
+**Deployment (Docker → Render / Railway):**
+- `Dockerfile` is multi-stage: `maven:3.9-eclipse-temurin-17` runs `mvn package -DskipTests` (dependencies are cached in their own layer), then the `eclipse-temurin:17-jre-jammy` runtime takes over.
+- The runtime installs `fontconfig` + `fonts-dejavu-core`, because the captcha draws text with AWT and slim JREs ship no fonts. Without them the captcha fails.
+- It runs as the non-root user `app` with `APP_UPLOAD_DIR=/app/uploads`, `TZ=Asia/Taipei` and `-XX:MaxRAMPercentage=75 -Djava.awt.headless=true`.
+- `.dockerignore` keeps `.env`, `target/` and `uploads/` out of the build context.
+- **Environment overrides:**
+  - `server.port=${PORT:${SERVER_PORT:8080}}`.
+  - `DB_URL` (a full JDBC URL) or `DB_HOST`/`DB_PORT`/`DB_NAME`, plus `DB_SSL_MODE` (default `PREFERRED`; set `REQUIRED` for a managed MySQL that enforces TLS).
+  - `REDIS_PASSWORD` and `REDIS_SSL` (`true` for Upstash).
+  - `MAIL_HOST`/`MAIL_PORT`/`MAIL_TEST_CONNECTION`.
+  - `CORS_ALLOWED_ORIGINS` (comma separated; `setAllowedOriginPatterns`, so `https://x-*.vercel.app` works; default `FRONTEND_URL`).
+- **Uploads:** a container's filesystem is ephemeral. Mount a persistent disk or volume at `/app/uploads`, or uploaded images disappear on every deploy.
+- **Health check:** `GET /api/health` → `200 {"status":"UP"}` (`HealthController`, public, no DB query). Set it as the platform's health check path.
+- **Fresh-database bootstrap** (package `bootstrap/`, both `ApplicationRunner`s, so they run after Hibernate has created the schema):
+  - `ProductSeeder` (`@Order(1)`, `SEED_PRODUCTS_ENABLED`, default true): if `products` is **completely empty** (delisted rows count too), it inserts the 8 default teas from `resources/seed/products.json`, active, keeping the fixed `createdDate`s so the storefront order matches. If any product exists it does nothing, so admin edits are never overwritten.
+    - `products.json` mirrors `sql/product.sql`, which uses MySQL-only syntax H2 can't run. `ProductSeederTest` fails if they drift, so **change both**.
+    - `Product.onCreate` keeps a preset `createdDate` (null → now) for this.
+  - **Initial admin** (`INITIAL_ADMIN_EMAIL` → `app.initial-admin-email`, blank = off; matched case-insensitively). `InitialAdminPolicy.promoteIfEligible` promotes only when the account's **email is verified** and there is **no ADMIN yet**.
+    - Requiring verification means nobody can claim the role by registering the address first.
+    - Requiring that no admin exists means a later demotion in the back office sticks across restarts.
+    - It is checked at startup (`InitialAdminRunner`, `@Order(2)`) and when the email verification completes in `AuthServiceImpl.resetPassword` (not on a plain password reset).
+    - Logs contain only the user id.
+
+**Tests** (JUnit 5, `spring-boot-starter-test`, H2 test-scoped). `src/test/resources/application.properties` **replaces** the main properties file on the test classpath, so any new property the app needs at startup must be added there too. It defines H2 (`MODE=MySQL`), a dummy `jwt.secret`, `app.frontend.*`, mail with `test-connection=false`, `app.orders.expiry-job.enabled=false` (no scheduler in tests), `app.seed.products.enabled=false` and a blank `app.initial-admin-email`. Redis is configured but never contacted unless a test exercises captcha logic.
 - `SecurityConfigTest`: `@SpringBootTest` + MockMvc with all services `@MockBean`'d. It asserts each route rule and CORS. Unauthenticated requests get **401** (`HttpStatusEntryPoint`); authenticated but under-privileged requests get **403**. Update this test whenever you change `SecurityConfig`.
 - `security/AuthFlowTest`: real users in H2 and the real filter chain (only captcha validation is mocked). It covers login status codes and messages, and expired/malformed/orphaned JWTs on protected, public and login endpoints, plus `validate-token`. Protected-endpoint checks use `GET /api/cart`, which creates a cart row, so delete carts before users in cleanup.
 - `service/RegistrationRecoveryTest`: resending verification email for unverified accounts (register, forgot-password, cooldown, old link invalidated) and log hygiene via `OutputCaptureExtension`. `EmailService` is `@MockBean`.
@@ -66,6 +89,8 @@ Runtime dependencies that must be running locally:
 - `notification/OrderEmailComposerTest`: a plain unit test of the order email content (items, totals, ATM account and deadline, pickup wording, tracking number, cancel reason and refund wording, HTML escaping).
 - `notification/OrderNotificationTest`: `EmailService` is `@MockBean`. It checks that an email goes to the **member account email** on create, paid, shipped and cancel (including the system expiry cancel); that complete sends none; that a rolled-back order sends none; and that a failing email keeps the order and status and never logs the address. Emails are async, so the test polls.
 - `controller/ContactUsControllerTest`: DTO validation messages, and that a client-supplied `id` can't overwrite an existing row.
+- `bootstrap/ProductSeederTest`: an empty table gets the 8 teas (active, in `product.sql` order via `GET /api/products`); a second run never overwrites edits; any existing product (even delisted) skips the seed; `products.json` matches `product.sql` (id, name, category, image, price, stock).
+- `bootstrap/InitialAdminTest` (`app.initial-admin-email=  Boss@Example.COM `): verification promotes the configured email (case-insensitive) and logs only the id; other emails, an existing admin, or a plain password reset don't promote; startup promotes a verified account, waits for an unverified one, doesn't re-promote after a demotion, and a blank setting is off.
 - `UserTest`: role → authority mapping. `TaiwanDivineChaApplicationTests`: context load.
 
 ## Architecture
@@ -74,11 +99,11 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 
 **Auth flow (stateless JWT):**
 - `config/ApplicationConfig` defines the `UserDetailsService` (looks up by **email**), BCrypt encoder, and `DaoAuthenticationProvider`.
-- `model/User` implements `UserDetails` directly. `getUsername()` returns the email, and `isEnabled()` returns `isEmailVerified`, so unverified users can't authenticate. `getAuthorities()` returns `ROLE_<role>` from the `role` column (`constant/Role`: `USER` default, `ADMIN`). Admins manage roles in the back office (`/api/admin/users`, see **Members & roles** below). Only the very first admin must be promoted manually: `UPDATE users SET role='ADMIN' WHERE email=...`. Roles are read from the DB on every request (the filter reloads the user), not from the JWT. The login response and `GET /api/auth/profile` also return `role`, but only so the frontend can show the admin link; `PUT /profile` ignores it.
+- `model/User` implements `UserDetails` directly. `getUsername()` returns the email, and `isEnabled()` returns `isEmailVerified`, so unverified users can't authenticate. `getAuthorities()` returns `ROLE_<role>` from the `role` column (`constant/Role`: `USER` default, `ADMIN`). Admins manage roles in the back office (`/api/admin/users`, see **Members & roles** below). The very first admin comes from `INITIAL_ADMIN_EMAIL` (see **Fresh-database bootstrap**), or manually: `UPDATE users SET role='ADMIN' WHERE email=...`. Roles are read from the DB on every request (the filter reloads the user), not from the JWT. The login response and `GET /api/auth/profile` also return `role`, but only so the frontend can show the admin link; `PUT /profile` ignores it.
 - `security/JwtAuthenticationFilter` reads `Authorization: Bearer <token>`, validates it via `security/JwtUtil` (secret/expiry from `jwt.secret`, `jwt.expiration.ms`), and sets the SecurityContext. An expired, malformed or badly signed token, or one for a deleted or unverified user, is **ignored** rather than thrown: the request continues unauthenticated, so public endpoints still work and protected ones return 401.
 - Controllers get the current user via `@AuthenticationPrincipal User user`.
 - `config/SecurityConfig` holds the route rules and the **only** CORS config. Don't add `@CrossOrigin` to controllers.
-  - Public: **GET** `/uploads/**` (uploaded product images), **GET** `/api/stores/**` (convenience-store lookup), and `/api/auth/` `login`, `register`, `validate-token`, `captcha`, `check-email`, `forgot-password`, `reset-password` and `validate-reset-token`, plus `/api/contactUs`, `/error`, and **GET only** on `/api/products/**` and `/api/categories/**`.
+  - Public: **GET** `/api/health`, **GET** `/uploads/**` (uploaded product images), **GET** `/api/stores/**` (convenience-store lookup), and `/api/auth/` `login`, `register`, `validate-token`, `captcha`, `check-email`, `forgot-password`, `reset-password` and `validate-reset-token`, plus `/api/contactUs`, `/error`, and **GET only** on `/api/products/**` and `/api/categories/**`.
   - Non-GET `/api/products/**` and `/api/categories/**` require `ROLE_ADMIN` as a safety net (the public `ProductController` is read-only; product management lives under `/api/admin/products`).
   - `/api/admin/**` (back office) requires `ROLE_ADMIN`.
   - **Everything else requires a JWT**, so a new public endpoint must be added to this list.
@@ -92,6 +117,9 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
 - `POST /validate-token` is public and returns `{isValid: <principal != null>}`, so it reflects whether the request's JWT is valid.
 - **Login errors** (`AuthController.login`): wrong captcha → 401; wrong password or unknown email → 401 with one shared message; unverified email (`DisabledException`) → 403. Bodies are `{message}` in Chinese. Catch Spring's `org.springframework.security.authentication` exceptions here. (A custom `BadCredentialsException` and a duplicate, unused `AuthService.loginUser` once caused every wrong password to be a 500 and hid `isProfileCompleted` from the real login response. Both have been removed. Keep a single login path in `AuthController`.)
 - Login requires a captcha. `GET /api/auth/captcha` generates it and stores it in Redis, and login verifies it.
+  - The captcha id is sent both as an HttpOnly `captchaId` cookie (path `/api/auth`) and as the `X-Captcha-Id` response header, which `SecurityConfig` CORS exposes.
+  - Login reads `LoginRequest.captchaId` first and falls back to the cookie. Cross-origin deployments (Vercel + Render) need the body value, because browsers block the third-party cookie.
+  - `AuthFlowTest` covers this header-then-body flow without a cookie.
 - **First-login profile:** a successful login returns `AuthenticationResponse {token, isProfileCompleted, role}`. When it is `false`, the frontend sends the user to the personal center to enter a name. The server alone derives `isProfileCompleted` in `PUT /api/auth/profile`: true iff the trimmed name is non-blank, a blank name is stored as `null`, and any client-sent value is ignored.
 
 **Cart pricing by weight:** `Product.price` is the price for one 斤 (600g). Cart items are keyed by `(cart, product, weight)`. `util/WeightPricing` scales price by weight: 300 → ×0.5 (半斤), 150 → ×0.25 (四兩), otherwise ×1. Both `CartServiceImpl` and `OrderServiceImpl` use it, so the checkout total always equals the cart total. Adding to the cart and creating an order both reject weights other than 600/300/150 (`WeightPricing.isSupported`). Keep this in sync if weights change.
@@ -111,7 +139,7 @@ Base package `com.chrishsu.taiwanDivineCha`. It uses a standard layered layout: 
   - `POST /images` (multipart `file`) → `{url: "/uploads/products/<uuid>.<ext>"}`. See **Image uploads** below.
   The frontend mirrors the rules in `core/validators/product-rules.ts`.
 - **Delisted products:** adding to the cart → 404; changing the quantity of an existing cart line → 409 (it can only be removed); `CartItemDto.active=false` lets the cart page warn; `POST /api/orders` → 409. Cart stock errors are 409 with a Chinese message stating the remaining stock.
-- `resources/sql/product.sql` holds the reference DDL plus the **seed data**: the 8 original products (previously hardcoded in the frontend), loaded with `INSERT IGNORE`, so re-running it never overwrites admin edits. Use it to seed a fresh database after Hibernate has created the tables.
+- `resources/sql/product.sql` holds the reference DDL plus the **seed data**: the 8 original products (previously hardcoded in the frontend), loaded with `INSERT IGNORE`, so re-running it never overwrites admin edits. A fresh database no longer needs it: `ProductSeeder` inserts the same products from `resources/seed/products.json` at startup when the table is empty.
 
 **Orders** (`OrderController` → `OrderServiceImpl`, entities `Order` → table `orders`, `OrderItem` → `order_items`; reference DDL in `resources/sql/order*.sql`):
 - `POST /api/orders` builds the order from the user's **server-side cart**. The request (`CreateOrderRequest`) carries only recipient, shipping and payment info; prices and totals never come from the client. In one transaction it locks the cart row (`CartRepository.findByUserForUpdate`, so a double submit sees an empty cart → 400), decrements stock with a conditional `UPDATE ... WHERE stock >= :qty` (`ProductRepository.decreaseStock`; 0 rows → 409, and the whole order rolls back), snapshots name, image and unit price into `order_items` (no FK to `products`), and clears the cart. It returns 201 with `OrderDto`.

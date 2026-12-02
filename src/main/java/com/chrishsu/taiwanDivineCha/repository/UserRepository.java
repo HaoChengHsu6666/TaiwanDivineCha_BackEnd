@@ -19,6 +19,11 @@ public interface UserRepository extends JpaRepository<User, Integer>, JpaSpecifi
     // 根據 email 查找用戶，AuthServiceImpl 中有用到
     Optional<User> findByEmail(String email);
 
+    /** 初始管理員比對用 (INITIAL_ADMIN_EMAIL 不分大小寫)。 */
+    Optional<User> findByEmailIgnoreCase(String email);
+
+    long countByRole(Role role);
+
     // 根據 resetPasswordToken 查找用戶，AuthServiceImpl 中有用到
     Optional<User> findByResetPasswordToken(String resetPasswordToken);
 

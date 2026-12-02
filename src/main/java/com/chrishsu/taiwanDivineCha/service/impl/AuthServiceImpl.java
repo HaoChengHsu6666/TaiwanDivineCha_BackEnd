@@ -1,5 +1,6 @@
 package com.chrishsu.taiwanDivineCha.service.impl;
 
+import com.chrishsu.taiwanDivineCha.bootstrap.InitialAdminPolicy;
 import com.chrishsu.taiwanDivineCha.constant.PasswordPolicy;
 import com.chrishsu.taiwanDivineCha.model.User;
 import com.chrishsu.taiwanDivineCha.service.AuthService; // 引入介面
@@ -45,6 +46,7 @@ public class AuthServiceImpl implements AuthService {
   private final EmailService emailService; // 假設您有 EmailService
   private final PasswordEncoder passwordEncoder; // 假設您有配置 PasswordEncoder
   private final StringRedisTemplate redisTemplate; // 注入 RedisTemplate
+  private final InitialAdminPolicy initialAdminPolicy;
 
   @Value("${app.frontend.resetPasswordUrl}")
   private String frontendResetPasswordUrl;
@@ -64,7 +66,9 @@ public class AuthServiceImpl implements AuthService {
   static final Duration EMAIL_RESEND_COOLDOWN = Duration.ofSeconds(60);
 
   public AuthServiceImpl(UserRepository userRepository, EmailService emailService,
-                         PasswordEncoder passwordEncoder, StringRedisTemplate redisTemplate) { // 注入 RedisTemplate
+                         PasswordEncoder passwordEncoder, StringRedisTemplate redisTemplate, // 注入 RedisTemplate
+                         InitialAdminPolicy initialAdminPolicy) {
+    this.initialAdminPolicy = initialAdminPolicy;
     this.userRepository = userRepository;
     this.emailService = emailService;
     this.passwordEncoder = passwordEncoder;
@@ -207,6 +211,8 @@ public class AuthServiceImpl implements AuthService {
       // 清空 email_verification_token
       user.setEmailVerificationToken(null);
       user.setEmailVerificationTokenExpiry(null);
+      // INITIAL_ADMIN_EMAIL 的帳號在完成驗證時自動成為第一位管理員 (系統尚無管理員時)
+      initialAdminPolicy.promoteIfEligible(user);
 
     } else if (userByResetPasswordToken.isPresent()) {
       user = userByResetPasswordToken.get();
