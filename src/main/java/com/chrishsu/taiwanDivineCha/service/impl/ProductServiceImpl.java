@@ -34,14 +34,14 @@ public class ProductServiceImpl implements ProductService {
             }
             products = productRepository.findByActiveTrueAndCategoryOrderByCreatedDateAscIdAsc(parsed);
         }
-        return products.stream().map(productMapper::toDto).toList();
+        return products.stream().map(productMapper::toPublicDto).toList();
     }
 
     @Override
     @Transactional(readOnly = true)
     public ProductDto getProduct(String id) {
         return productRepository.findByIdAndActiveTrue(id)
-                .map(productMapper::toDto)
+                .map(productMapper::toPublicDto)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到此商品，可能已下架。"));
     }
 }

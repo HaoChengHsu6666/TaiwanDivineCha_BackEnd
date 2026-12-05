@@ -9,7 +9,8 @@ public enum OrderStatus {
     PAID("已付款"),
     SHIPPED("已出貨"),
     COMPLETED("已完成"),
-    CANCELLED("已取消");
+    CANCELLED("已取消"),
+    REFUNDED("已退款");   // 已付款的訂單被取消：款項退回 (信用卡由金流退刷；ATM 由店家匯回)
 
     private final String label;
 

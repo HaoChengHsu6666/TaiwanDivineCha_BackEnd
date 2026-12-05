@@ -3,10 +3,12 @@ package com.chrishsu.taiwanDivineCha.notification;
 import com.chrishsu.taiwanDivineCha.config.OrderPolicy;
 import com.chrishsu.taiwanDivineCha.constant.OrderStatus;
 import com.chrishsu.taiwanDivineCha.constant.Role;
-import com.chrishsu.taiwanDivineCha.model.Product;
+import com.chrishsu.taiwanDivineCha.model.ProductVariant;
 import com.chrishsu.taiwanDivineCha.repository.CartRepository;
 import com.chrishsu.taiwanDivineCha.repository.OrderRepository;
 import com.chrishsu.taiwanDivineCha.repository.ProductRepository;
+import com.chrishsu.taiwanDivineCha.repository.ProductVariantRepository;
+import com.chrishsu.taiwanDivineCha.repository.InventoryMovementRepository;
 import com.chrishsu.taiwanDivineCha.repository.UserRepository;
 import com.chrishsu.taiwanDivineCha.security.JwtUtil;
 import com.chrishsu.taiwanDivineCha.service.EmailService;
@@ -64,6 +66,8 @@ class OrderNotificationTest {
     @Autowired private CartRepository cartRepository;
     @Autowired private OrderRepository orderRepository;
     @Autowired private ProductRepository productRepository;
+    @Autowired private ProductVariantRepository variantRepository;
+    @Autowired private InventoryMovementRepository movementRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtUtil jwtUtil;
     @Autowired private JdbcTemplate jdbcTemplate;
@@ -79,7 +83,7 @@ class OrderNotificationTest {
     @BeforeEach
     void setUp() {
         fixtures = new OrderFixtures(mockMvc, userRepository, cartRepository, orderRepository, productRepository,
-                passwordEncoder, jwtUtil);
+                passwordEncoder, jwtUtil, variantRepository, movementRepository);
         cleanUp();
         memberToken = fixtures.tokenFor(fixtures.saveUser(MEMBER, Role.USER));
         adminToken = fixtures.tokenFor(fixtures.saveUser("admin@example.com", Role.ADMIN));
@@ -130,7 +134,7 @@ class OrderNotificationTest {
         assertThat(email.to()).isEqualTo(MEMBER); // 不是收件人欄位的 buyer@example.com
         assertThat(email.subject()).contains(orderNumber);
         assertThat(email.html())
-                .contains(orderNumber, "測試烏龍 (600g)", "NT$ 2,000", "XXXXXXXX9876", "12345", "前轉帳");
+                .contains(orderNumber, "測試烏龍（600g (一斤)）", "NT$ 2,000", "XXXXXXXX9876", "12345", "前轉帳");
         assertThat(sent()).hasSize(1);
     }
 
@@ -175,11 +179,10 @@ class OrderNotificationTest {
     void rolledBackOrderSendsNoEmail() throws Exception {
         mockMvc.perform(authed(post("/api/cart/items"), memberToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"productId\":\"" + TEA + "\",\"quantity\":2,\"weight\":600}"))
+                        .content("{\"variantId\":" + fixtures.variantIdOf(TEA) + ",\"quantity\":2}"))
                 .andExpect(status().isCreated());
-        Product product = productRepository.findById(TEA).orElseThrow();
-        product.setStock(1); // 加入購物車後被買走 → 下單時庫存不足，整筆回滾
-        productRepository.save(product);
+        // 加入購物車後被買走 → 下單時庫存不足，整筆回滾 (實體的 stock 欄位不可更新，直接改資料庫)
+        jdbcTemplate.update("update product_variants set stock = 1 where id = ?", fixtures.variantIdOf(TEA));
 
         mockMvc.perform(authed(post("/api/orders"), memberToken)
                         .contentType(MediaType.APPLICATION_JSON).content(HOME_DELIVERY_ORDER))

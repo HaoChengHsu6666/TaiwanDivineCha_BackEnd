@@ -5,6 +5,8 @@ import com.chrishsu.taiwanDivineCha.model.User;
 import com.chrishsu.taiwanDivineCha.repository.CartRepository;
 import com.chrishsu.taiwanDivineCha.repository.OrderRepository;
 import com.chrishsu.taiwanDivineCha.repository.ProductRepository;
+import com.chrishsu.taiwanDivineCha.repository.ProductVariantRepository;
+import com.chrishsu.taiwanDivineCha.repository.InventoryMovementRepository;
 import com.chrishsu.taiwanDivineCha.repository.UserRepository;
 import com.chrishsu.taiwanDivineCha.security.JwtUtil;
 import com.chrishsu.taiwanDivineCha.service.AdminUserService;
@@ -58,6 +60,8 @@ class AdminUserControllerTest {
     @Autowired private CartRepository cartRepository;
     @Autowired private OrderRepository orderRepository;
     @Autowired private ProductRepository productRepository;
+    @Autowired private ProductVariantRepository variantRepository;
+    @Autowired private InventoryMovementRepository movementRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtUtil jwtUtil;
     @Autowired private AdminUserService adminUserService;
@@ -73,7 +77,7 @@ class AdminUserControllerTest {
     @BeforeEach
     void setUp() {
         fixtures = new OrderFixtures(mockMvc, userRepository, cartRepository, orderRepository, productRepository,
-                passwordEncoder, jwtUtil);
+                passwordEncoder, jwtUtil, variantRepository, movementRepository);
         cleanUp();
         // 建立順序 = 列表預設排序的反向 (新到舊)
         admin = fixtures.saveUser("admin@example.com", Role.ADMIN);

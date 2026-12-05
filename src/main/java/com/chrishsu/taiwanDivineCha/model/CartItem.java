@@ -31,8 +31,12 @@ public class CartItem {
     @Column(name = "quantity", nullable = false)
     private Integer quantity;
 
-    @Column(name = "weight", nullable = false)
-    private Integer weight;
+    /** 購買的規格 (一個購物車同一規格只有一列：uk_cart_item_cart_variant)。product 永遠等於 variant 所屬商品。 */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "variant_id", nullable = false)
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private ProductVariant variant;
 
     @Column(name = "created_date", nullable = false, updatable = false)
     private LocalDateTime createdDate;

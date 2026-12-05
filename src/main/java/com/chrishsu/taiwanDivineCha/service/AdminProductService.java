@@ -1,14 +1,19 @@
 package com.chrishsu.taiwanDivineCha.service;
 
 import com.chrishsu.taiwanDivineCha.constant.ProductCategory;
+import com.chrishsu.taiwanDivineCha.dto.PageResponse;
 import com.chrishsu.taiwanDivineCha.dto.ProductDto;
+import com.chrishsu.taiwanDivineCha.dto.ProductVariantDto;
 import com.chrishsu.taiwanDivineCha.dto.admin.AdminProductRequest;
+import com.chrishsu.taiwanDivineCha.dto.admin.AdminVariantRequest;
+import com.chrishsu.taiwanDivineCha.dto.admin.InventoryMovementDto;
+import com.chrishsu.taiwanDivineCha.model.User;
 
 import java.util.List;
 
 /**
- * 後台商品管理 (僅 ADMIN；權限由 SecurityConfig 的 /api/admin/** 規則控管)。
- * 不提供刪除：下架即可 (購物車以外鍵參照商品，歷史訂單有自己的快照)。
+ * 後台商品與規格管理 (僅 ADMIN；權限由 SecurityConfig 的 /api/admin/** 規則控管)。
+ * 不提供刪除：商品與規格都用下架代替 (購物車以外鍵參照，歷史訂單有自己的快照)。
  */
 public interface AdminProductService {
 
@@ -17,14 +22,27 @@ public interface AdminProductService {
 
     ProductDto get(String id);
 
-    /** 代碼重複 → 409。 */
-    ProductDto create(AdminProductRequest request);
+    /** 新增商品與它的規格 (至少一個)；代碼或料號重複 → 409。期初庫存記入庫存帳。 */
+    ProductDto create(AdminProductRequest request, User actor);
 
-    /** 不會改變代碼與庫存 (庫存請用 adjustStock)。 */
+    /** 只更新商品本身的欄位 (不動代碼與規格)。 */
     ProductDto update(String id, AdminProductRequest request);
 
-    /** 以增減量調整庫存；調整後小於 0 → 409。 */
-    ProductDto adjustStock(String id, int delta);
-
     ProductDto setActive(String id, boolean active);
+
+    /** 為商品新增規格；料號重複 → 409。 */
+    ProductVariantDto addVariant(String productId, AdminVariantRequest request, User actor);
+
+    /** 修改規格 (不動料號與庫存)。request.version 與資料庫不同 → 409。 */
+    ProductVariantDto updateVariant(Long variantId, AdminVariantRequest request);
+
+    ProductVariantDto setVariantActive(Long variantId, boolean active);
+
+    /** 以增減量調整規格庫存 (記入庫存帳)；調整後小於 0 → 409。 */
+    ProductVariantDto adjustStock(Long variantId, int delta, String note, User actor);
+
+    PageResponse<InventoryMovementDto> movements(Long variantId, int page, int size);
+
+    /** 上架規格中庫存小於或等於門檻者，庫存少的在前。 */
+    List<ProductVariantDto> lowStock();
 }

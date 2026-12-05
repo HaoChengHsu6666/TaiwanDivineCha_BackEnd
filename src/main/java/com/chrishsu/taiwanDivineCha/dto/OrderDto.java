@@ -38,6 +38,9 @@ public class OrderDto {
     private LocalDateTime shippedAt;
     private LocalDateTime completedAt;
     private LocalDateTime cancelledAt;
+    private LocalDateTime refundedAt;
+    /** 超商取貨：商品已送達門市的時間 (前台提示取貨)。 */
+    private LocalDateTime storeArrivedAt;
     private List<Item> items;
 
     @Data
@@ -45,6 +48,12 @@ public class OrderDto {
         private String productId;
         private String productName;
         private String imageUrl;
+        /** 規格 id 快照 (V2 之前對不到規格的舊明細為 null)。 */
+        private Long variantId;
+        private String sku;
+        /** 規格名稱快照，例如「150g (四兩)」；前端顯示這個。 */
+        private String variantLabel;
+        /** 淨重 (公克)，可為 null (例如禮盒)。 */
         private Integer weight;
         private Integer unitPrice;
         private Integer quantity;

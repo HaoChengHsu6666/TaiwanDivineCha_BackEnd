@@ -2,7 +2,10 @@ package com.chrishsu.taiwanDivineCha.controller;
 
 import com.chrishsu.taiwanDivineCha.constant.ProductCategory;
 import com.chrishsu.taiwanDivineCha.model.Product;
+import com.chrishsu.taiwanDivineCha.repository.InventoryMovementRepository;
 import com.chrishsu.taiwanDivineCha.repository.ProductRepository;
+import com.chrishsu.taiwanDivineCha.repository.ProductVariantRepository;
+import com.chrishsu.taiwanDivineCha.support.OrderFixtures;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +31,8 @@ class ProductControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ProductRepository productRepository;
+    @Autowired private ProductVariantRepository variantRepository;
+    @Autowired private InventoryMovementRepository movementRepository;
 
     @BeforeEach
     void setUp() throws InterruptedException {
@@ -41,7 +46,7 @@ class ProductControllerTest {
 
     @AfterEach
     void cleanUp() {
-        productRepository.deleteAllById(IDS);
+        OrderFixtures.deleteProducts(productRepository, variantRepository, movementRepository, IDS);
     }
 
     private void save(String id, String name, ProductCategory category, boolean active) {
@@ -51,8 +56,7 @@ class ProductControllerTest {
         product.setCategory(category);
         product.setImageUrl("assets/products/" + id + ".jpg");
         product.setDescription("描述");
-        product.setPrice(1000);
-        product.setStock(5);
+        product.addVariant(OrderFixtures.variant(id + "-LL600", "600g (一斤)", 600, 1000, 5, 1));
         product.setFeatures(List.of("清香"));
         product.setActive(active);
         productRepository.save(product);

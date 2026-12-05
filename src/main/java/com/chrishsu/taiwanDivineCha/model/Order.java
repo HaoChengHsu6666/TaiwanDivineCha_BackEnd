@@ -113,6 +113,14 @@ public class Order {
     @Column(name = "cancelled_at")
     private LocalDateTime cancelledAt;
 
+    /** 已付款訂單取消後退款的時間 (狀態 REFUNDED)。 */
+    @Column(name = "refunded_at")
+    private LocalDateTime refundedAt;
+
+    /** 超商取貨：物流通知商品已送達門市的時間。 */
+    @Column(name = "store_arrived_at")
+    private LocalDateTime storeArrivedAt;
+
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("orderItemId")
     @EqualsAndHashCode.Exclude

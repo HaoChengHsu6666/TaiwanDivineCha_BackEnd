@@ -33,11 +33,23 @@ public class OrderItem {
     @Column(name = "image_url")
     private String imageUrl;
 
-    /** 重量 (公克)：600 / 300 / 150。 */
-    @Column(name = "weight", nullable = false)
+    /** 下單時的規格 id (快照，不設外鍵)；取消時依此回補庫存。V2 之前、對不到規格的舊明細為 null。 */
+    @Column(name = "variant_id")
+    private Long variantId;
+
+    /** 下單時的料號快照。 */
+    @Column(name = "sku", length = 150)
+    private String sku;
+
+    /** 下單時的規格名稱快照，例如「150g (四兩)」、「雙罐禮盒」。 */
+    @Column(name = "variant_label", length = 50)
+    private String variantLabel;
+
+    /** 淨重 (公克) 快照；沒有標示重量的規格 (例如禮盒) 為 null。 */
+    @Column(name = "weight")
     private Integer weight;
 
-    /** 該重量的單價 (元)。 */
+    /** 該規格的單價 (元)。 */
     @Column(name = "unit_price", nullable = false)
     private Integer unitPrice;
 

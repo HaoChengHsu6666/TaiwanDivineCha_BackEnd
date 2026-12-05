@@ -5,11 +5,14 @@ import com.chrishsu.taiwanDivineCha.converter.StringListConverter; // 引入自�
 
 import jakarta.persistence.*; // 使用 jakarta.persistence.*
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime; // 推薦使用 java.time.* 而不是 java.util.Date
+import java.util.ArrayList;
 import java.util.List; // 用於 detailImages 和 features
 
 @Data
@@ -39,15 +42,6 @@ public class Product {
   @Column(name = "description", columnDefinition = "TEXT") // 詳細描述，存儲為 TEXT
   private String description;
 
-  @Column(name = "price", nullable = false)
-  private Integer price; // 價格
-
-  @Column(name = "stock", nullable = false)
-  private Integer stock; // 庫存 (後端特定字段)
-
-  @Column(name = "weight") // 重量 (可選，允許為 NULL)
-  private String weight;
-
   @Convert(converter = StringListConverter.class) // 使用轉換器處理 List<String> 到 String (JSON)
   @Column(name = "features", columnDefinition = "TEXT") // 特點 (可選，允許為 NULL)，存儲為 TEXT
   private List<String> features;
@@ -63,6 +57,23 @@ public class Product {
   @ColumnDefault("true")
   @Column(name = "active", nullable = false)
   private Boolean active = true;
+
+  /**
+   * 規格 (SKU)：售價與庫存都在規格上 (V2 之前的 price / stock / weight 欄位已移除)。
+   * 依 sortOrder、id 排序；新增商品時隨商品一起寫入。商品主鍵是預先指定的字串，
+   * Spring Data 的 save 對它會走 merge 而不是 persist，所以兩種 cascade 都要。
+   */
+  @OneToMany(mappedBy = "product", cascade = {CascadeType.PERSIST, CascadeType.MERGE})
+  @OrderBy("sortOrder ASC, id ASC")
+  @ToString.Exclude
+  @EqualsAndHashCode.Exclude
+  private List<ProductVariant> variants = new ArrayList<>();
+
+  /** 加入規格並設定雙向關聯。 */
+  public void addVariant(ProductVariant variant) {
+    variant.setProduct(this);
+    variants.add(variant);
+  }
 
   @Column(name = "created_date", nullable = false, updatable = false)
   private LocalDateTime createdDate; // 創建日期 (使用 LocalDateTime)

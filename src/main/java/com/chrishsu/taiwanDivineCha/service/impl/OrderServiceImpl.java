@@ -13,20 +13,20 @@ import com.chrishsu.taiwanDivineCha.model.Order;
 import com.chrishsu.taiwanDivineCha.model.OrderItem;
 import com.chrishsu.taiwanDivineCha.model.OrderStatusHistory;
 import com.chrishsu.taiwanDivineCha.model.Product;
+import com.chrishsu.taiwanDivineCha.model.ProductVariant;
 import com.chrishsu.taiwanDivineCha.model.User;
 import com.chrishsu.taiwanDivineCha.notification.OrderNotificationPublisher;
 import com.chrishsu.taiwanDivineCha.notification.OrderNotificationType;
 import com.chrishsu.taiwanDivineCha.repository.CartRepository;
 import com.chrishsu.taiwanDivineCha.repository.OrderRepository;
 import com.chrishsu.taiwanDivineCha.repository.OrderStatusHistoryRepository;
-import com.chrishsu.taiwanDivineCha.repository.ProductRepository;
 import com.chrishsu.taiwanDivineCha.constant.OrderAction;
 import com.chrishsu.taiwanDivineCha.service.OrderActor;
 import com.chrishsu.taiwanDivineCha.service.OrderService;
 import com.chrishsu.taiwanDivineCha.service.OrderStatusService;
 import com.chrishsu.taiwanDivineCha.store.ConvenienceStore;
 import com.chrishsu.taiwanDivineCha.store.StoreCatalog;
-import com.chrishsu.taiwanDivineCha.util.WeightPricing;
+import com.chrishsu.taiwanDivineCha.payment.ecpay.EcpayProperties;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -39,6 +39,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
 import java.util.List;
 
 @Slf4j
@@ -52,12 +53,13 @@ public class OrderServiceImpl implements OrderService {
 
     private final OrderRepository orderRepository;
     private final CartRepository cartRepository;
-    private final ProductRepository productRepository;
+    private final InventoryService inventoryService;
     private final OrderStatusHistoryRepository historyRepository;
     private final OrderMapper orderMapper;
     private final OrderNotificationPublisher notificationPublisher;
     private final OrderStatusService orderStatusService;
     private final StoreCatalog storeCatalog;
+    private final EcpayProperties ecpay;
     private final SecureRandom random = new SecureRandom();
 
     @Override
@@ -71,31 +73,36 @@ public class OrderServiceImpl implements OrderService {
                 .filter(c -> !c.getCartItems().isEmpty())
                 .orElseThrow(() -> badRequest("購物車是空的，無法建立訂單。"));
 
+        String orderNumber = generateOrderNumber();
+
+        // 固定的上鎖順序：依規格 id 由小到大扣庫存。兩張購物車同時結帳、內容相同但加入順序相反時，
+        // 若各自照購物車順序扣，可能 A 鎖了規格 1 等規格 2、B 鎖了規格 2 等規格 1 → MySQL 死結。
+        List<CartItem> lines = cart.getCartItems().stream()
+                .sorted(Comparator.comparing((CartItem item) -> item.getVariant().getId()))
+                .toList();
+
         int total = 0;
-        for (CartItem cartItem : cart.getCartItems()) {
-            Product product = cartItem.getProduct();
-            if (!Boolean.TRUE.equals(product.getActive())) {
+        for (CartItem cartItem : lines) {
+            ProductVariant variant = cartItem.getVariant();
+            Product product = variant.getProduct();
+            if (!variant.isPurchasable()) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "「" + product.getName() + "」已下架，請從購物車移除後再結帳。");
             }
-            if (!WeightPricing.isSupported(cartItem.getWeight())) {
-                throw badRequest("購物車內「" + product.getName() + "」的重量規格無效，請移除後重新加入。");
-            }
-            // 庫存不足時整筆交易回滾 (先前已扣的品項也會還原)，購物車保持原樣
-            if (productRepository.decreaseStock(product.getId(), cartItem.getQuantity(), LocalDateTime.now()) == 0) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "「" + product.getName() + "」庫存不足，請回購物車調整數量後再試。");
-            }
+            // 庫存不足時整筆交易回滾 (先前已扣的規格也會還原)，購物車保持原樣
+            inventoryService.deductForOrder(variant, cartItem.getQuantity(), orderNumber, user.getUserId());
 
-            int unitPrice = WeightPricing.unitPrice(product.getPrice(), cartItem.getWeight());
             OrderItem item = new OrderItem();
             item.setProductId(product.getId());
             item.setProductName(product.getName());
             item.setImageUrl(product.getImageUrl());
-            item.setWeight(cartItem.getWeight());
-            item.setUnitPrice(unitPrice);
+            item.setVariantId(variant.getId());
+            item.setSku(variant.getSku());
+            item.setVariantLabel(variant.getLabel());
+            item.setWeight(variant.getNetWeightGrams());
+            item.setUnitPrice(variant.getPrice());
             item.setQuantity(cartItem.getQuantity());
-            item.setSubtotal(unitPrice * cartItem.getQuantity());
+            item.setSubtotal(variant.getPrice() * cartItem.getQuantity());
             order.addItem(item);
             total += item.getSubtotal();
         }
@@ -107,7 +114,7 @@ public class OrderServiceImpl implements OrderService {
         order.setRecipientPhone(request.getRecipientPhone());
         order.setNotes(trimToNull(request.getNotes()));
         order.setTotalAmount(total);
-        order.setOrderNumber(generateOrderNumber());
+        order.setOrderNumber(orderNumber);
         Order saved = orderRepository.save(order);
 
         OrderStatusHistory created = new OrderStatusHistory();
@@ -162,18 +169,24 @@ public class OrderServiceImpl implements OrderService {
         PaymentMethod payment = request.getPaymentMethod();
 
         if (delivery == DeliveryMethod.HOME_DELIVERY) {
-            if (payment != PaymentMethod.ATM_TRANSFER) {
-                throw badRequest("宅配到府目前僅提供 ATM 轉帳付款。");
+            if (payment == PaymentMethod.CREDIT_CARD) {
+                if (!ecpay.isEnabled()) {
+                    throw badRequest("目前未開放信用卡付款，請改用 ATM 轉帳。");
+                }
+            } else if (payment != PaymentMethod.ATM_TRANSFER) {
+                throw badRequest("宅配到府僅提供 ATM 轉帳或信用卡付款。");
             }
             String address = trimToNull(request.getDeliveryAddress());
             if (address == null) {
                 throw badRequest("請填寫宅配地址。");
             }
-            if (request.getAtmAccountLast5() == null) { // 格式已由 DTO @Pattern 檢查
-                throw badRequest("請填寫轉出帳號後五碼。");
-            }
             order.setDeliveryAddress(address);
-            order.setAtmAccountLast5(request.getAtmAccountLast5());
+            if (payment == PaymentMethod.ATM_TRANSFER) {
+                if (request.getAtmAccountLast5() == null) { // 格式已由 DTO @Pattern 檢查
+                    throw badRequest("請填寫轉出帳號後五碼。");
+                }
+                order.setAtmAccountLast5(request.getAtmAccountLast5());
+            }
         } else {
             if (payment != PaymentMethod.PAY_AT_PICKUP) {
                 throw badRequest("超商取貨僅提供取貨付款。");

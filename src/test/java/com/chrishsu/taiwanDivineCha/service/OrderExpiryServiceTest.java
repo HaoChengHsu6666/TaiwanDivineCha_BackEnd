@@ -11,6 +11,8 @@ import com.chrishsu.taiwanDivineCha.repository.CartRepository;
 import com.chrishsu.taiwanDivineCha.repository.OrderRepository;
 import com.chrishsu.taiwanDivineCha.repository.OrderStatusHistoryRepository;
 import com.chrishsu.taiwanDivineCha.repository.ProductRepository;
+import com.chrishsu.taiwanDivineCha.repository.ProductVariantRepository;
+import com.chrishsu.taiwanDivineCha.repository.InventoryMovementRepository;
 import com.chrishsu.taiwanDivineCha.repository.UserRepository;
 import com.chrishsu.taiwanDivineCha.security.JwtUtil;
 import com.chrishsu.taiwanDivineCha.service.impl.OrderExpiryService;
@@ -49,6 +51,8 @@ class OrderExpiryServiceTest {
     @Autowired private OrderRepository orderRepository;
     @Autowired private OrderStatusHistoryRepository historyRepository;
     @Autowired private ProductRepository productRepository;
+    @Autowired private ProductVariantRepository variantRepository;
+    @Autowired private InventoryMovementRepository movementRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtUtil jwtUtil;
     @Autowired private JdbcTemplate jdbcTemplate;
@@ -62,7 +66,7 @@ class OrderExpiryServiceTest {
     @BeforeEach
     void setUp() {
         fixtures = new OrderFixtures(mockMvc, userRepository, cartRepository, orderRepository, productRepository,
-                passwordEncoder, jwtUtil);
+                passwordEncoder, jwtUtil, variantRepository, movementRepository);
         cleanUp();
         buyerToken = fixtures.tokenFor(fixtures.saveUser("buyer@example.com", Role.USER));
         fixtures.saveProduct(TEA, "測試烏龍", 1000, 10);

@@ -5,6 +5,7 @@ import com.chrishsu.taiwanDivineCha.dto.OrderDto;
 import com.chrishsu.taiwanDivineCha.dto.admin.AdminOrderSummaryDto;
 import com.chrishsu.taiwanDivineCha.dto.admin.OrderStatusHistoryDto;
 import com.chrishsu.taiwanDivineCha.model.Order;
+import com.chrishsu.taiwanDivineCha.model.OrderItem;
 import com.chrishsu.taiwanDivineCha.model.OrderStatusHistory;
 import com.chrishsu.taiwanDivineCha.util.OrderTransitions;
 import lombok.RequiredArgsConstructor;
@@ -43,11 +44,16 @@ public class OrderMapper {
         dto.setShippedAt(order.getShippedAt());
         dto.setCompletedAt(order.getCompletedAt());
         dto.setCancelledAt(order.getCancelledAt());
+        dto.setRefundedAt(order.getRefundedAt());
+        dto.setStoreArrivedAt(order.getStoreArrivedAt());
         dto.setItems(order.getItems().stream().map(item -> {
             OrderDto.Item itemDto = new OrderDto.Item();
             itemDto.setProductId(item.getProductId());
             itemDto.setProductName(item.getProductName());
             itemDto.setImageUrl(item.getImageUrl());
+            itemDto.setVariantId(item.getVariantId());
+            itemDto.setSku(item.getSku());
+            itemDto.setVariantLabel(variantLabel(item));
             itemDto.setWeight(item.getWeight());
             itemDto.setUnitPrice(item.getUnitPrice());
             itemDto.setQuantity(item.getQuantity());
@@ -55,6 +61,14 @@ public class OrderMapper {
             return itemDto;
         }).toList());
         return dto;
+    }
+
+    /** 規格名稱；舊明細沒有快照時以重量代替 (例如「600g」)。 */
+    public static String variantLabel(OrderItem item) {
+        if (item.getVariantLabel() != null) {
+            return item.getVariantLabel();
+        }
+        return item.getWeight() == null ? null : item.getWeight() + "g";
     }
 
     public AdminOrderSummaryDto toSummary(Order order) {

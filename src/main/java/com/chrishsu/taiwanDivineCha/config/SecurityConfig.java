@@ -8,7 +8,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -19,6 +18,12 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.filter.CorsFilter;
+import com.chrishsu.taiwanDivineCha.ratelimit.RateLimitFilter;
+import com.chrishsu.taiwanDivineCha.ratelimit.RateLimitProperties;
+import com.chrishsu.taiwanDivineCha.ratelimit.RateLimiter;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.chrishsu.taiwanDivineCha.web.Problems;
 
 import java.util.Arrays;
 
@@ -29,6 +34,9 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthFilter;
     private final AuthenticationProvider authenticationProvider;
+    private final RateLimiter rateLimiter;
+    private final RateLimitProperties rateLimitProperties;
+    private final ObjectMapper objectMapper;
 
     /**
      * 允許跨域的前端來源 (逗號分隔，可用萬用字元，例如 https://taiwan-divine-cha-*.vercel.app 給 Vercel preview)。
@@ -64,16 +72,29 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
                         // --- 超商門市查詢 (結帳選門市)：唯讀、公開 ---
                         .requestMatchers(HttpMethod.GET, "/api/stores/**").permitAll()
+                        // --- 金流 / 物流：設定 (前台是否顯示信用卡)、綠界 server-to-server 回呼 (以 CheckMacValue 驗證)、
+                        //     模擬付款頁 (只在 mock 模式，否則 404) ---
+                        .requestMatchers(HttpMethod.GET, "/api/payments/config").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/payments/ecpay/notify", "/api/logistics/ecpay/notify")
+                        .permitAll()
+                        .requestMatchers("/api/payments/ecpay/mock/**").permitAll()
                         .requestMatchers("/api/products/**", "/api/categories/**").hasRole(Role.ADMIN.name())
                         // --- 後台管理 (訂單等)：僅 ADMIN ---
                         .requestMatchers("/api/admin/**").hasRole(Role.ADMIN.name())
                         // --- 其他所有請求都需要認證 ---
                         .anyRequest().authenticated()
                 )
-                // 未登入 (無 token、token 過期或無效) → 401；已登入但權限不足 → 預設 403
-                .exceptionHandling(ex -> ex.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
+                // 未登入 (無 token、token 過期或無效) → 401；已登入但權限不足 → 403
+                // 回應同樣是 ProblemDetail (web/Problems)，前端 AuthInterceptor 依 401 登出
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint((request, response, e) -> Problems.write(request, response,
+                                objectMapper, HttpStatus.UNAUTHORIZED, Problems.UNAUTHORIZED, "請先登入，或登入已逾時請重新登入。"))
+                        .accessDeniedHandler((request, response, e) -> Problems.write(request, response,
+                                objectMapper, HttpStatus.FORBIDDEN, Problems.FORBIDDEN, "您沒有權限執行此操作。")))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)) // 設置為無狀態 Session
                 .authenticationProvider(authenticationProvider) // 設置自定義的 AuthenticationProvider
+                // 限流緊接在 CORS 之後 (429 也帶 CORS 標頭)，在解析 JWT 之前就擋下
+                .addFilterAfter(new RateLimitFilter(rateLimiter, rateLimitProperties, objectMapper), CorsFilter.class)
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class); // 在 UsernamePasswordAuthenticationFilter 前添加 JWT 過濾器
 
         return http.build();

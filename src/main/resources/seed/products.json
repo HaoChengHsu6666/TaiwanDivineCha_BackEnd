@@ -6,16 +6,39 @@
     "imageUrl": "assets/products/sanxia-biluochun.jpg",
     "detailImages": [],
     "description": "這是一款來自三峽的頂級碧螺春綠茶，茶葉鮮嫩，香氣清雅，口感甘醇。",
-    "price": 800,
-    "stock": 100,
-    "weight": "150g",
     "features": [
       "手工採摘",
       "清香甘醇",
       "高山綠茶"
     ],
     "origin": "台灣三峽",
-    "createdDate": "2025-01-01T00:00:00"
+    "createdDate": "2025-01-01T00:00:00",
+    "variants": [
+      {
+        "sku": "sanxia-biluochun-LL150",
+        "type": "LOOSE_LEAF",
+        "label": "150g (四兩)",
+        "netWeightGrams": 150,
+        "price": 200,
+        "stock": 0
+      },
+      {
+        "sku": "sanxia-biluochun-LL300",
+        "type": "LOOSE_LEAF",
+        "label": "300g (半斤)",
+        "netWeightGrams": 300,
+        "price": 400,
+        "stock": 0
+      },
+      {
+        "sku": "sanxia-biluochun-LL600",
+        "type": "LOOSE_LEAF",
+        "label": "600g (一斤)",
+        "netWeightGrams": 600,
+        "price": 800,
+        "stock": 100
+      }
+    ]
   },
   {
     "id": "shanlinxi-qing",
@@ -24,16 +47,39 @@
     "imageUrl": "assets/products/shanlinxi-qing.jpg",
     "detailImages": [],
     "description": "杉林溪高山烏龍茶，茶湯金黃明亮，帶有獨特的花果香，喉韻悠長。",
-    "price": 1200,
-    "stock": 100,
-    "weight": "150g",
     "features": [
       "高山烏龍",
       "花果香",
       "喉韻悠長"
     ],
     "origin": "台灣杉林溪",
-    "createdDate": "2025-01-01T00:00:01"
+    "createdDate": "2025-01-01T00:00:01",
+    "variants": [
+      {
+        "sku": "shanlinxi-qing-LL150",
+        "type": "LOOSE_LEAF",
+        "label": "150g (四兩)",
+        "netWeightGrams": 150,
+        "price": 300,
+        "stock": 0
+      },
+      {
+        "sku": "shanlinxi-qing-LL300",
+        "type": "LOOSE_LEAF",
+        "label": "300g (半斤)",
+        "netWeightGrams": 300,
+        "price": 600,
+        "stock": 0
+      },
+      {
+        "sku": "shanlinxi-qing-LL600",
+        "type": "LOOSE_LEAF",
+        "label": "600g (一斤)",
+        "netWeightGrams": 600,
+        "price": 1200,
+        "stock": 100
+      }
+    ]
   },
   {
     "id": "dongding-oolong",
@@ -42,16 +88,39 @@
     "imageUrl": "assets/products/dongding-oolong.jpg",
     "detailImages": [],
     "description": "經典凍頂烏龍，茶葉緊實，發酵程度適中，香氣濃郁，口感醇厚回甘。",
-    "price": 950,
-    "stock": 100,
-    "weight": "150g",
     "features": [
       "傳統工藝",
       "濃郁醇厚",
       "回甘"
     ],
     "origin": "台灣鹿谷",
-    "createdDate": "2025-01-01T00:00:02"
+    "createdDate": "2025-01-01T00:00:02",
+    "variants": [
+      {
+        "sku": "dongding-oolong-LL150",
+        "type": "LOOSE_LEAF",
+        "label": "150g (四兩)",
+        "netWeightGrams": 150,
+        "price": 238,
+        "stock": 0
+      },
+      {
+        "sku": "dongding-oolong-LL300",
+        "type": "LOOSE_LEAF",
+        "label": "300g (半斤)",
+        "netWeightGrams": 300,
+        "price": 475,
+        "stock": 0
+      },
+      {
+        "sku": "dongding-oolong-LL600",
+        "type": "LOOSE_LEAF",
+        "label": "600g (一斤)",
+        "netWeightGrams": 600,
+        "price": 950,
+        "stock": 100
+      }
+    ]
   },
   {
     "id": "beipu-oriental-beauty",
@@ -60,16 +129,39 @@
     "imageUrl": "assets/products/beipu-oriental-beauty.jpg",
     "detailImages": [],
     "description": "獨具蜜香和熟果香的東方美人茶，茶湯橙紅，滋味醇厚甘潤。",
-    "price": 1500,
-    "stock": 100,
-    "weight": "75g",
     "features": [
       "小綠葉蟬",
       "蜜香",
       "熟果香"
     ],
     "origin": "台灣北埔",
-    "createdDate": "2025-01-01T00:00:03"
+    "createdDate": "2025-01-01T00:00:03",
+    "variants": [
+      {
+        "sku": "beipu-oriental-beauty-LL150",
+        "type": "LOOSE_LEAF",
+        "label": "150g (四兩)",
+        "netWeightGrams": 150,
+        "price": 375,
+        "stock": 0
+      },
+      {
+        "sku": "beipu-oriental-beauty-LL300",
+        "type": "LOOSE_LEAF",
+        "label": "300g (半斤)",
+        "netWeightGrams": 300,
+        "price": 750,
+        "stock": 0
+      },
+      {
+        "sku": "beipu-oriental-beauty-LL600",
+        "type": "LOOSE_LEAF",
+        "label": "600g (一斤)",
+        "netWeightGrams": 600,
+        "price": 1500,
+        "stock": 100
+      }
+    ]
   },
   {
     "id": "sun-moon-lake-ruby",
@@ -78,16 +170,39 @@
     "imageUrl": "assets/products/sun-moon-lake-ruby.jpg",
     "detailImages": [],
     "description": "台灣特有紅茶品種，帶有天然肉桂和薄荷香氣，茶湯紅艷，口感溫潤。",
-    "price": 700,
-    "stock": 100,
-    "weight": "100g",
     "features": [
       "台茶18號",
       "肉桂薄荷香",
       "溫潤"
     ],
     "origin": "台灣日月潭",
-    "createdDate": "2025-01-01T00:00:04"
+    "createdDate": "2025-01-01T00:00:04",
+    "variants": [
+      {
+        "sku": "sun-moon-lake-ruby-LL150",
+        "type": "LOOSE_LEAF",
+        "label": "150g (四兩)",
+        "netWeightGrams": 150,
+        "price": 175,
+        "stock": 0
+      },
+      {
+        "sku": "sun-moon-lake-ruby-LL300",
+        "type": "LOOSE_LEAF",
+        "label": "300g (半斤)",
+        "netWeightGrams": 300,
+        "price": 350,
+        "stock": 0
+      },
+      {
+        "sku": "sun-moon-lake-ruby-LL600",
+        "type": "LOOSE_LEAF",
+        "label": "600g (一斤)",
+        "netWeightGrams": 600,
+        "price": 700,
+        "stock": 100
+      }
+    ]
   },
   {
     "id": "Mucha_Tieguanyin",
@@ -96,16 +211,39 @@
     "imageUrl": "assets/products/Mucha_Tieguanyin.jpg",
     "detailImages": [],
     "description": "傳統木柵鐵觀音，經過重發酵和足夠的烘焙，茶湯醇厚，帶有獨特的火香和觀音韻。",
-    "price": 1000,
-    "stock": 100,
-    "weight": "150g",
     "features": [
       "傳統工藝",
       "濃郁焙火香",
       "觀音韻"
     ],
     "origin": "台灣木柵",
-    "createdDate": "2025-01-01T00:00:05"
+    "createdDate": "2025-01-01T00:00:05",
+    "variants": [
+      {
+        "sku": "Mucha_Tieguanyin-LL150",
+        "type": "LOOSE_LEAF",
+        "label": "150g (四兩)",
+        "netWeightGrams": 150,
+        "price": 250,
+        "stock": 0
+      },
+      {
+        "sku": "Mucha_Tieguanyin-LL300",
+        "type": "LOOSE_LEAF",
+        "label": "300g (半斤)",
+        "netWeightGrams": 300,
+        "price": 500,
+        "stock": 0
+      },
+      {
+        "sku": "Mucha_Tieguanyin-LL600",
+        "type": "LOOSE_LEAF",
+        "label": "600g (一斤)",
+        "netWeightGrams": 600,
+        "price": 1000,
+        "stock": 100
+      }
+    ]
   },
   {
     "id": "Alishan_Jinxuan_Tea",
@@ -114,16 +252,39 @@
     "imageUrl": "assets/products/Alishan_Jinxuan_Tea.jpg",
     "detailImages": [],
     "description": "來自阿里山高海拔的金萱茶，茶湯清澈，帶有獨特的奶香味和淡淡的花香，口感滑潤甘甜。",
-    "price": 900,
-    "stock": 100,
-    "weight": "150g",
     "features": [
       "高山金萱",
       "天然奶香",
       "清甜滑潤"
     ],
     "origin": "台灣阿里山",
-    "createdDate": "2025-01-01T00:00:06"
+    "createdDate": "2025-01-01T00:00:06",
+    "variants": [
+      {
+        "sku": "Alishan_Jinxuan_Tea-LL150",
+        "type": "LOOSE_LEAF",
+        "label": "150g (四兩)",
+        "netWeightGrams": 150,
+        "price": 225,
+        "stock": 0
+      },
+      {
+        "sku": "Alishan_Jinxuan_Tea-LL300",
+        "type": "LOOSE_LEAF",
+        "label": "300g (半斤)",
+        "netWeightGrams": 300,
+        "price": 450,
+        "stock": 0
+      },
+      {
+        "sku": "Alishan_Jinxuan_Tea-LL600",
+        "type": "LOOSE_LEAF",
+        "label": "600g (一斤)",
+        "netWeightGrams": 600,
+        "price": 900,
+        "stock": 100
+      }
+    ]
   },
   {
     "id": "Lishan_Green_Tea",
@@ -132,15 +293,38 @@
     "imageUrl": "assets/products/Lishan_Green_Tea.jpg",
     "detailImages": [],
     "description": "梨山烏龍綠，結合了綠茶的鮮爽和烏龍茶的醇厚，口感清雅回甘，帶有高山獨有的冷礦味。",
-    "price": 1300,
-    "stock": 100,
-    "weight": "150g",
     "features": [
       "高山茶",
       "清雅回甘",
       "冷礦味"
     ],
     "origin": "台灣梨山",
-    "createdDate": "2025-01-01T00:00:07"
+    "createdDate": "2025-01-01T00:00:07",
+    "variants": [
+      {
+        "sku": "Lishan_Green_Tea-LL150",
+        "type": "LOOSE_LEAF",
+        "label": "150g (四兩)",
+        "netWeightGrams": 150,
+        "price": 325,
+        "stock": 0
+      },
+      {
+        "sku": "Lishan_Green_Tea-LL300",
+        "type": "LOOSE_LEAF",
+        "label": "300g (半斤)",
+        "netWeightGrams": 300,
+        "price": 650,
+        "stock": 0
+      },
+      {
+        "sku": "Lishan_Green_Tea-LL600",
+        "type": "LOOSE_LEAF",
+        "label": "600g (一斤)",
+        "netWeightGrams": 600,
+        "price": 1300,
+        "stock": 100
+      }
+    ]
   }
 ]

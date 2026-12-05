@@ -22,7 +22,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -136,6 +138,40 @@ class SecurityConfigTest {
     }
 
     // --- Admin back office: ADMIN only ---
+
+    @Test
+    void paymentCallbacksArePublicButCheckoutIsNot() throws Exception {
+        mockMvc.perform(get("/api/payments/config")).andExpect(status().isOk());
+        // 綠界 server-to-server 回呼不帶 JWT (以 CheckMacValue 驗證)：不可被 401 擋下
+        mockMvc.perform(post("/api/payments/ecpay/notify").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("MerchantTradeNo", "x")).andExpect(status().isOk());
+        mockMvc.perform(post("/api/logistics/ecpay/notify").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("MerchantTradeNo", "x")).andExpect(status().isOk());
+        mockMvc.perform(post("/api/payments/ecpay/checkout/20261205000001")).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/admin/orders/20261205000001/logistics-simulations"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void securityRejectionsAreProblemDetails() throws Exception {
+        mockMvc.perform(get("/api/cart"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.title").value("尚未登入"))
+                .andExpect(jsonPath("$.message").value("請先登入，或登入已逾時請重新登入。"))
+                .andExpect(jsonPath("$.instance").value("/api/cart"));
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    void forbiddenIsAProblemDetail() throws Exception {
+        mockMvc.perform(get("/api/admin/orders"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.message").value("您沒有權限執行此操作。"));
+    }
 
     @Test
     void adminEndpointsRejectAnonymous() throws Exception {

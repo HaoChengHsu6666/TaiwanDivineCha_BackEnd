@@ -2,10 +2,13 @@ package com.chrishsu.taiwanDivineCha.controller;
 
 import com.chrishsu.taiwanDivineCha.constant.ProductCategory;
 import com.chrishsu.taiwanDivineCha.dto.ProductDto;
+import com.chrishsu.taiwanDivineCha.dto.ProductVariantDto;
+import com.chrishsu.taiwanDivineCha.dto.admin.AdminVariantRequest;
+import com.chrishsu.taiwanDivineCha.model.User;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import com.chrishsu.taiwanDivineCha.dto.admin.AdminProductRequest;
 import com.chrishsu.taiwanDivineCha.dto.admin.ImageUploadResponse;
 import com.chrishsu.taiwanDivineCha.dto.admin.ProductActiveRequest;
-import com.chrishsu.taiwanDivineCha.dto.admin.StockAdjustmentRequest;
 import com.chrishsu.taiwanDivineCha.service.AdminProductService;
 import com.chrishsu.taiwanDivineCha.storage.ProductImageStorage;
 import jakarta.validation.Valid;
@@ -20,7 +23,7 @@ import java.util.List;
 
 /**
  * 後台商品管理 API (/api/admin/** 僅 ROLE_ADMIN)。錯誤回應由 ApiExceptionHandler 統一轉成 {message}。
- * 沒有刪除：用下架 (PUT /{id}/active) 代替。
+ * 沒有刪除：用下架 (PUT /{id}/active) 代替。規格 (售價、庫存) 的修改見 AdminVariantController。
  */
 @RestController
 @RequestMapping("/api/admin/products")
@@ -53,8 +56,9 @@ public class AdminProductController {
     }
 
     @PostMapping
-    public ResponseEntity<ProductDto> create(@Valid @RequestBody AdminProductRequest request) {
-        ProductDto created = adminProductService.create(request);
+    public ResponseEntity<ProductDto> create(@AuthenticationPrincipal User admin,
+                                             @Valid @RequestBody AdminProductRequest request) {
+        ProductDto created = adminProductService.create(request, admin);
         return ResponseEntity.created(URI.create("/api/admin/products/" + created.getId())).body(created);
     }
 
@@ -63,10 +67,12 @@ public class AdminProductController {
         return adminProductService.update(id, request);
     }
 
-    /** 入庫 / 盤點調整：{delta: +20} 或 {delta: -3}。 */
-    @PostMapping("/{id}/stock")
-    public ProductDto adjustStock(@PathVariable String id, @Valid @RequestBody StockAdjustmentRequest request) {
-        return adminProductService.adjustStock(id, request.getDelta());
+    /** 為商品新增規格 (料號重複 → 409)；期初庫存記入庫存帳。 */
+    @PostMapping("/{id}/variants")
+    public ResponseEntity<ProductVariantDto> addVariant(@AuthenticationPrincipal User admin, @PathVariable String id,
+                                                        @Valid @RequestBody AdminVariantRequest request) {
+        ProductVariantDto created = adminProductService.addVariant(id, request, admin);
+        return ResponseEntity.created(URI.create("/api/admin/variants/" + created.getId())).body(created);
     }
 
     @PutMapping("/{id}/active")

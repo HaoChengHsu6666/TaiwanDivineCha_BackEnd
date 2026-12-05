@@ -1,23 +1,24 @@
 package com.chrishsu.taiwanDivineCha.bootstrap;
 
 import com.chrishsu.taiwanDivineCha.constant.ProductCategory;
+import com.chrishsu.taiwanDivineCha.constant.VariantType;
+import com.chrishsu.taiwanDivineCha.dto.admin.AdminVariantRequest;
 import com.chrishsu.taiwanDivineCha.model.Product;
+import com.chrishsu.taiwanDivineCha.model.ProductVariant;
+import com.chrishsu.taiwanDivineCha.repository.InventoryMovementRepository;
 import com.chrishsu.taiwanDivineCha.repository.ProductRepository;
+import com.chrishsu.taiwanDivineCha.repository.ProductVariantRepository;
+import com.chrishsu.taiwanDivineCha.support.OrderFixtures;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.test.web.servlet.MockMvc;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -39,17 +40,20 @@ class ProductSeederTest {
 
     @Autowired private ProductSeeder seeder;
     @Autowired private ProductRepository productRepository;
+    @Autowired private ProductVariantRepository variantRepository;
+    @Autowired private InventoryMovementRepository movementRepository;
     @Autowired private MockMvc mockMvc;
 
     @BeforeEach
     @AfterEach
     void cleanUp() {
-        productRepository.deleteAllById(SEED_IDS);
-        productRepository.deleteAllById(List.of(CUSTOM_ID));
+        List<String> ids = new ArrayList<>(SEED_IDS);
+        ids.add(CUSTOM_ID);
+        OrderFixtures.deleteProducts(productRepository, variantRepository, movementRepository, ids);
     }
 
     @Test
-    void emptyCatalogGetsTheEightDefaultTeasInOriginalOrder() throws Exception {
+    void emptyCatalogGetsTheEightDefaultTeasWithThreeLooseLeafSkus() throws Exception {
         assertThat(productRepository.count()).as("other test classes must clean up their products").isZero();
 
         assertThat(seeder.seedIfEmpty()).isEqualTo(8);
@@ -58,44 +62,55 @@ class ProductSeederTest {
         Product first = productRepository.findById("sanxia-biluochun").orElseThrow();
         assertThat(first.getName()).isEqualTo("三峽碧螺春綠");
         assertThat(first.getCategory()).isEqualTo(ProductCategory.GREEN_TEA);
-        assertThat(first.getPrice()).isEqualTo(800);
-        assertThat(first.getStock()).isEqualTo(100);
         assertThat(first.getActive()).isTrue();
         assertThat(first.getFeatures()).containsExactly("手工採摘", "清香甘醇", "高山綠茶");
         assertThat(first.getDetailImages()).isEmpty();
         assertThat(productRepository.findAll()).allMatch(Product::getActive);
 
-        // 公開商品 API 依建立時間排序 → 與 product.sql 的順序相同
+        // 與 V2 migration 對既有商品的轉換相同：600g 原價原庫存、300g ×0.5、150g ×0.25 且庫存 0
+        List<ProductVariant> variants = variantRepository.findByProductIdOrderBySortOrderAscIdAsc("sanxia-biluochun");
+        assertThat(variants).extracting(ProductVariant::getSku)
+                .containsExactly("sanxia-biluochun-LL150", "sanxia-biluochun-LL300", "sanxia-biluochun-LL600");
+        assertThat(variants).extracting(ProductVariant::getLabel).containsExactly("150g (四兩)", "300g (半斤)", "600g (一斤)");
+        assertThat(variants).extracting(ProductVariant::getPrice).containsExactly(200, 400, 800);
+        assertThat(variants).extracting(ProductVariant::getStock).containsExactly(0, 0, 100);
+        assertThat(variants).allMatch(v -> v.getType() == VariantType.LOOSE_LEAF && v.getActive());
+
+        // 期初庫存記入庫存帳：每個規格的帳都等於庫存
+        for (ProductVariant variant : variants) {
+            assertThat(movementRepository.sumDelta(variant.getId())).isEqualTo(variant.getStock().longValue());
+        }
+
+        // 公開商品 API 依建立時間排序 → 維持原本的排列順序
         mockMvc.perform(get("/api/products"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[*].id", contains(SEED_IDS.toArray())));
+                .andExpect(jsonPath("$[*].id", contains(SEED_IDS.toArray())))
+                .andExpect(jsonPath("$[0].minPrice").value(200))
+                .andExpect(jsonPath("$[0].totalStock").value(100))
+                .andExpect(jsonPath("$[0].variants[*].label", contains("150g (四兩)", "300g (半斤)", "600g (一斤)")));
     }
 
     @Test
     void runningAgainNeverOverwritesAdminEdits() {
         seeder.seedIfEmpty();
         Product edited = productRepository.findById("dongding-oolong").orElseThrow();
-        edited.setPrice(1234);
+        edited.setName("改過的名稱");
         edited.setActive(false);
         productRepository.save(edited);
 
         assertThat(seeder.seedIfEmpty()).isZero();
 
         Product reloaded = productRepository.findById("dongding-oolong").orElseThrow();
-        assertThat(reloaded.getPrice()).isEqualTo(1234);
+        assertThat(reloaded.getName()).isEqualTo("改過的名稱");
         assertThat(reloaded.getActive()).isFalse();
         assertThat(productRepository.count()).isEqualTo(8);
+        assertThat(variantRepository.count()).isEqualTo(24);
     }
 
     @Test
     void anyExistingProductSkipsTheSeed() {
-        Product custom = new Product();
-        custom.setId(CUSTOM_ID);
-        custom.setName("自訂茶品");
-        custom.setCategory(ProductCategory.BLACK_TEA);
-        custom.setImageUrl("assets/products/x.jpg");
-        custom.setPrice(500);
-        custom.setStock(1);
+        OrderFixtures.saveProduct(productRepository, CUSTOM_ID, "自訂茶品", 500, 1);
+        Product custom = productRepository.findById(CUSTOM_ID).orElseThrow();
         custom.setActive(false); // 即使是下架商品也算「已有商品」
         productRepository.save(custom);
 
@@ -104,23 +119,15 @@ class ProductSeederTest {
     }
 
     @Test
-    void seedFileMatchesTheReferenceSql() throws IOException {
-        String sql = new ClassPathResource("sql/product.sql").getContentAsString(StandardCharsets.UTF_8);
-        // 每一列 VALUES：('id', 'name', 'CATEGORY', 'image', '[...]', 'description', price, stock, ...
-        Matcher row = Pattern.compile("^\\s*\\('([^']+)', '([^']+)', '([A-Z_]+)', '([^']+)', '[^']*', '[^']*', (\\d+), (\\d+),",
-                Pattern.MULTILINE).matcher(sql);
-        List<String> fromSql = new ArrayList<>();
-        while (row.find()) {
-            fromSql.add(String.join("|", row.group(1), row.group(2), row.group(3), row.group(4), row.group(5), row.group(6)));
-        }
-
-        List<String> fromSeed = seeder.loadSeeds().stream()
-                .map(p -> String.join("|", p.id(), p.name(), p.category().name(), p.imageUrl(),
-                        p.price().toString(), p.stock().toString()))
-                .toList();
-
-        assertThat(fromSql).hasSize(8);
-        assertThat(fromSeed).containsExactlyElementsOf(fromSql);
-        assertThat(fromSeed).extracting(s -> s.substring(0, s.indexOf('|'))).containsExactlyElementsOf(SEED_IDS);
+    void seedFileHasUniqueValidSkus() {
+        List<ProductSeeder.SeedProduct> seeds = seeder.loadSeeds();
+        assertThat(seeds).extracting(ProductSeeder.SeedProduct::id).containsExactlyElementsOf(SEED_IDS);
+        List<String> skus = seeds.stream().flatMap(p -> p.variants().stream()).map(ProductSeeder.SeedVariant::sku).toList();
+        assertThat(skus).hasSize(24).doesNotHaveDuplicates()
+                .allMatch(sku -> sku.matches(AdminVariantRequest.SKU_REGEX) || sku.length() <= 150);
+        assertThat(seeds).allSatisfy(p -> {
+            assertThat(p.variants()).hasSize(3);
+            assertThat(p.variants()).allMatch(v -> v.price() > 0 && v.stock() >= 0);
+        });
     }
 }

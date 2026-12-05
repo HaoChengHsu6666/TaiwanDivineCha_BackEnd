@@ -24,15 +24,15 @@ class OrderEmailComposerTest {
         return new OrderMailSnapshot("20261129123456", "member@example.com", "王小明", CREATED,
                 DeliveryMethod.HOME_DELIVERY, PaymentMethod.ATM_TRANSFER, "王小明", "0912345678",
                 "台北市信義區市府路1號", null, null, null, "12345", 2401, deadline, tracking, cancelReason, paid,
-                List.of(new OrderMailSnapshot.Item("凍頂烏龍", 600, 1000, 2, 2000),
-                        new OrderMailSnapshot.Item("杉林溪青", 300, 401, 1, 401)));
+                List.of(new OrderMailSnapshot.Item("凍頂烏龍", "600g (一斤)", 1000, 2, 2000),
+                        new OrderMailSnapshot.Item("杉林溪青", "300g (半斤)", 401, 1, 401)));
     }
 
     private static OrderMailSnapshot pickup(String tracking) {
         return new OrderMailSnapshot("20261129654321", "member@example.com", "陳小華", CREATED,
                 DeliveryMethod.STORE_PICKUP, PaymentMethod.PAY_AT_PICKUP, "陳小華", "0987654321",
                 null, "109220", "7-ELEVEN 博愛門市", "台北市中正區博愛路40號", null, 250, null, tracking, null, false,
-                List.of(new OrderMailSnapshot.Item("凍頂烏龍", 150, 250, 1, 250)));
+                List.of(new OrderMailSnapshot.Item("凍頂烏龍", "150g (四兩)", 250, 1, 250)));
     }
 
     @Test
@@ -42,7 +42,7 @@ class OrderEmailComposerTest {
         assertThat(email.subject()).isEqualTo("好神茶廠：訂單成立通知（訂單編號 20261129123456）");
         assertThat(email.html())
                 .contains("王小明 您好")
-                .contains("凍頂烏龍 (600g)", "NT$ 1,000", "NT$ 2,000", "杉林溪青 (300g)")
+                .contains("凍頂烏龍（600g (一斤)）", "NT$ 1,000", "NT$ 2,000", "杉林溪青（300g (半斤)）")
                 .contains("總金額：NT$ 2,401")
                 .contains("請於 <strong>2026/12/02 10:30</strong> 前轉帳 <strong>NT$ 2,401</strong>")
                 .contains("013 (國泰世華)", "XXXXXXXX9876", "好神茶廠股份有限公司", "12345")

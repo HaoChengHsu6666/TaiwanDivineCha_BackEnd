@@ -1,6 +1,7 @@
 package com.chrishsu.taiwanDivineCha.dto.admin;
 
 import com.chrishsu.taiwanDivineCha.constant.ProductCategory;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -14,7 +15,7 @@ import java.util.List;
 /**
  * 後台新增 / 修改商品 (POST、PUT /api/admin/products)。
  * - id 只在新增時使用 (之後不可修改：購物車與訂單明細都以它參照商品)。
- * - stock 只在新增時作為初始庫存；之後一律用「調整庫存」(增減量) 以免覆蓋同時發生的下單扣庫存。
+ * - 售價與庫存在規格上：variants 只在新增時使用，之後用規格 API 管理。
  * 前端 admin-product-form 的驗證需與這裡一致。
  */
 @Data
@@ -43,17 +44,9 @@ public class AdminProductRequest {
     @Size(max = 2000, message = "商品描述最多 2000 個字。")
     private String description;
 
-    @NotNull(message = "請填寫價格。")
-    @Min(value = 1, message = "價格需大於 0。")
-    @Max(value = 1_000_000, message = "價格不可超過 1,000,000。")
-    private Integer price;
-
-    @Min(value = 0, message = "庫存不可小於 0。")
-    @Max(value = 100_000, message = "庫存不可超過 100,000。")
-    private Integer stock;
-
-    @Size(max = 100, message = "包裝規格最多 100 個字。")
-    private String weight;
+    /** 只在新增時使用 (至少一個規格)；之後的規格以 /api/admin/products/{id}/variants、/api/admin/variants/{id} 管理。 */
+    @Size(max = 20, message = "規格最多 20 個。")
+    private List<@Valid AdminVariantRequest> variants;
 
     @Size(max = 10, message = "特色最多 10 項。")
     private List<@Size(max = 50, message = "每項特色最多 50 個字。") String> features;

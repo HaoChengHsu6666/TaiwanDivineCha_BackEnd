@@ -3,12 +3,16 @@ package com.chrishsu.taiwanDivineCha.controller;
 import com.chrishsu.taiwanDivineCha.constant.OrderStatus;
 import com.chrishsu.taiwanDivineCha.constant.ProductCategory;
 import com.chrishsu.taiwanDivineCha.model.Product;
+import com.chrishsu.taiwanDivineCha.model.ProductVariant;
 import com.chrishsu.taiwanDivineCha.model.User;
 import com.chrishsu.taiwanDivineCha.repository.CartRepository;
 import com.chrishsu.taiwanDivineCha.repository.OrderRepository;
+import com.chrishsu.taiwanDivineCha.repository.InventoryMovementRepository;
 import com.chrishsu.taiwanDivineCha.repository.ProductRepository;
+import com.chrishsu.taiwanDivineCha.repository.ProductVariantRepository;
 import com.chrishsu.taiwanDivineCha.repository.UserRepository;
 import com.chrishsu.taiwanDivineCha.security.JwtUtil;
+import com.chrishsu.taiwanDivineCha.support.OrderFixtures;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,8 +54,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 class OrderControllerTest {
 
-    private static final String OOLONG = "test-order-oolong"; // 一斤 1000 元
-    private static final String GREEN = "test-order-green";   // 一斤 801 元：半斤 400.5 → 401
+    private static final String OOLONG = "test-order-oolong"; // 規格售價 150g 250 / 300g 500 / 600g 1000
+    private static final String GREEN = "test-order-green";   // 規格售價 150g 200 / 300g 401 / 600g 801
 
     private static final String HOME_DELIVERY_ORDER = """
             {"deliveryMethod":"HOME_DELIVERY","paymentMethod":"ATM_TRANSFER",
@@ -73,8 +77,11 @@ class OrderControllerTest {
     @Autowired private CartRepository cartRepository;
     @Autowired private OrderRepository orderRepository;
     @Autowired private ProductRepository productRepository;
+    @Autowired private ProductVariantRepository variantRepository;
+    @Autowired private InventoryMovementRepository movementRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtUtil jwtUtil;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     private String buyerToken;
     private String otherToken;
@@ -84,8 +91,8 @@ class OrderControllerTest {
         cleanUp();
         buyerToken = tokenFor("buyer@example.com");
         otherToken = tokenFor("other@example.com");
-        saveProduct(OOLONG, "測試烏龍", 1000, 10);
-        saveProduct(GREEN, "測試綠茶", 801, 2);
+        saveProduct(OOLONG, "測試烏龍", 250, 500, 1000, 10);
+        saveProduct(GREEN, "測試綠茶", 200, 401, 801, 2);
     }
 
     /** 訂單 → 購物車 → 使用者 (外鍵順序)；其他測試類別會 deleteAll 使用者，不能留下訂單。 */
@@ -94,7 +101,7 @@ class OrderControllerTest {
         orderRepository.deleteAll();
         cartRepository.deleteAll();
         userRepository.deleteAll();
-        productRepository.deleteAllById(List.of(OOLONG, GREEN));
+        OrderFixtures.deleteProducts(productRepository, variantRepository, movementRepository, List.of(OOLONG, GREEN));
     }
 
     private String tokenFor(String email) {
@@ -105,21 +112,28 @@ class OrderControllerTest {
         return jwtUtil.generateToken(userRepository.save(user));
     }
 
-    private void saveProduct(String id, String name, int price, int stock) {
+    /** 商品與三個散茶規格 (料號 {id}-LL150/300/600)，每個規格庫存都是 stock。 */
+    private void saveProduct(String id, String name, int price150, int price300, int price600, int stock) {
         Product product = new Product();
         product.setId(id);
         product.setName(name);
         product.setCategory(ProductCategory.OOLONG_TEA);
         product.setImageUrl("/assets/" + id + ".jpg");
-        product.setPrice(price);
-        product.setStock(stock);
+        product.addVariant(OrderFixtures.variant(id + "-LL150", "150g (四兩)", 150, price150, stock, 1));
+        product.addVariant(OrderFixtures.variant(id + "-LL300", "300g (半斤)", 300, price300, stock, 2));
+        product.addVariant(OrderFixtures.variant(id + "-LL600", "600g (一斤)", 600, price600, stock, 3));
         productRepository.save(product);
     }
 
-    private void addToCart(String token, String productId, int quantity, int weight) throws Exception {
+    private ProductVariant variant(String productId, int grams) {
+        return variantRepository.findByProductIdOrderBySortOrderAscIdAsc(productId).stream()
+                .filter(v -> v.getNetWeightGrams() == grams).findFirst().orElseThrow();
+    }
+
+    private void addToCart(String token, String productId, int quantity, int grams) throws Exception {
         mockMvc.perform(authed(post("/api/cart/items"), token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"productId\":\"" + productId + "\",\"quantity\":" + quantity + ",\"weight\":" + weight + "}"))
+                        .content("{\"variantId\":" + variant(productId, grams).getId() + ",\"quantity\":" + quantity + "}"))
                 .andExpect(status().isCreated());
     }
 
@@ -131,8 +145,13 @@ class OrderControllerTest {
         return authed(post("/api/orders"), token).contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
-    private int stockOf(String productId) {
-        return productRepository.findById(productId).orElseThrow().getStock();
+    private int stockOf(String productId, int grams) {
+        return variantRepository.currentStock(variant(productId, grams).getId()).orElseThrow();
+    }
+
+    /** 模擬「加入購物車後被別人買走」：直接改資料庫的庫存 (實體的 stock 欄位不可更新)。 */
+    private void setStock(String productId, int grams, int stock) {
+        jdbcTemplate.update("update product_variants set stock = ? where id = ?", stock, variant(productId, grams).getId());
     }
 
     private void assertCartHasItems(String token, int count) throws Exception {
@@ -164,11 +183,14 @@ class OrderControllerTest {
                 .andExpect(jsonPath("$.items[1].productName").value("測試綠茶"))
                 .andExpect(jsonPath("$.items[1].unitPrice").value(401))
                 .andExpect(jsonPath("$.items[1].weight").value(300))
+                .andExpect(jsonPath("$.items[1].sku").value(GREEN + "-LL300"))
+                .andExpect(jsonPath("$.items[1].variantLabel").value("300g (半斤)"))
                 .andReturn().getResponse().getContentAsString();
         assertThat(body).doesNotContain("4111"); // 卡號欄位不被接收也不會回傳
 
-        assertThat(stockOf(OOLONG)).isEqualTo(8);
-        assertThat(stockOf(GREEN)).isEqualTo(1);
+        assertThat(stockOf(OOLONG, 600)).isEqualTo(8);
+        assertThat(stockOf(GREEN, 300)).isEqualTo(1);
+        assertThat(stockOf(GREEN, 600)).isEqualTo(2); // 其他規格不受影響
         assertCartHasItems(buyerToken, 0);
         assertThat(orderRepository.findAll()).singleElement()
                 .satisfies(order -> assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING_PAYMENT));
@@ -182,7 +204,7 @@ class OrderControllerTest {
 
     @Test
     void storePickupOrderKeepsStoreAndDropsHomeDeliveryFields() throws Exception {
-        addToCart(buyerToken, OOLONG, 1, 150); // 四兩：1000 × 0.25
+        addToCart(buyerToken, OOLONG, 1, 150); // 四兩規格售價 250
 
         mockMvc.perform(placeOrder(buyerToken, STORE_PICKUP_ORDER))
                 .andExpect(status().isCreated())
@@ -210,16 +232,14 @@ class OrderControllerTest {
     void insufficientStockRollsBackTheWholeOrder() throws Exception {
         addToCart(buyerToken, OOLONG, 2, 600);
         addToCart(buyerToken, GREEN, 2, 600);
-        Product green = productRepository.findById(GREEN).orElseThrow();
-        green.setStock(1); // 加入購物車後被別人買走
-        productRepository.save(green);
+        setStock(GREEN, 600, 1); // 加入購物車後被別人買走
 
         mockMvc.perform(placeOrder(buyerToken, HOME_DELIVERY_ORDER))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message", containsString("「測試綠茶」庫存不足")));
+                .andExpect(jsonPath("$.message", containsString("「測試綠茶（600g (一斤)）」庫存不足")));
 
-        assertThat(stockOf(OOLONG)).isEqualTo(10); // 已扣的品項也回滾
-        assertThat(stockOf(GREEN)).isEqualTo(1);
+        assertThat(stockOf(OOLONG, 600)).isEqualTo(10); // 已扣的品項也回滾
+        assertThat(stockOf(GREEN, 600)).isEqualTo(1);
         assertCartHasItems(buyerToken, 2);
         assertThat(orderRepository.count()).isZero();
     }
@@ -263,7 +283,7 @@ class OrderControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", containsString("資料格式不正確")));
 
-        assertThat(stockOf(OOLONG)).isEqualTo(10);
+        assertThat(stockOf(OOLONG, 600)).isEqualTo(10);
         assertCartHasItems(buyerToken, 1);
         assertThat(orderRepository.count()).isZero();
     }
@@ -290,7 +310,7 @@ class OrderControllerTest {
             pool.shutdownNow();
         }
         assertThat(orderRepository.count()).isEqualTo(1);
-        assertThat(stockOf(OOLONG)).isEqualTo(9);
+        assertThat(stockOf(OOLONG, 600)).isEqualTo(9);
     }
 
     @Test

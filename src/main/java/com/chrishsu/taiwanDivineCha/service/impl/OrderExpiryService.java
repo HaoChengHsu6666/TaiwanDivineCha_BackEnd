@@ -31,8 +31,10 @@ public class OrderExpiryService {
     /** @return 本次取消的筆數 */
     public int cancelExpiredUnpaidOrders() {
         LocalDateTime cutoff = orderPolicy.expiryCutoff(LocalDateTime.now());
-        List<String> candidates = orderRepository.findOrderNumbersCreatedBefore(
-                OrderStatus.PENDING_PAYMENT, PaymentMethod.ATM_TRANSFER, cutoff);
+        List<String> candidates = new java.util.ArrayList<>();
+        for (PaymentMethod method : OrderPolicy.EXPIRING_METHODS) {
+            candidates.addAll(orderRepository.findOrderNumbersCreatedBefore(OrderStatus.PENDING_PAYMENT, method, cutoff));
+        }
 
         int cancelled = 0;
         for (String orderNumber : candidates) {

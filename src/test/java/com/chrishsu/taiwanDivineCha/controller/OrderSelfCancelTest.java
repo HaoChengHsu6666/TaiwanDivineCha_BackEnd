@@ -9,6 +9,8 @@ import com.chrishsu.taiwanDivineCha.repository.CartRepository;
 import com.chrishsu.taiwanDivineCha.repository.OrderRepository;
 import com.chrishsu.taiwanDivineCha.repository.OrderStatusHistoryRepository;
 import com.chrishsu.taiwanDivineCha.repository.ProductRepository;
+import com.chrishsu.taiwanDivineCha.repository.ProductVariantRepository;
+import com.chrishsu.taiwanDivineCha.repository.InventoryMovementRepository;
 import com.chrishsu.taiwanDivineCha.repository.UserRepository;
 import com.chrishsu.taiwanDivineCha.security.JwtUtil;
 import com.chrishsu.taiwanDivineCha.service.EmailService;
@@ -64,6 +66,8 @@ class OrderSelfCancelTest {
     @Autowired private OrderRepository orderRepository;
     @Autowired private OrderStatusHistoryRepository historyRepository;
     @Autowired private ProductRepository productRepository;
+    @Autowired private ProductVariantRepository variantRepository;
+    @Autowired private InventoryMovementRepository movementRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private JwtUtil jwtUtil;
 
@@ -75,7 +79,7 @@ class OrderSelfCancelTest {
     @BeforeEach
     void setUp() {
         fixtures = new OrderFixtures(mockMvc, userRepository, cartRepository, orderRepository, productRepository,
-                passwordEncoder, jwtUtil);
+                passwordEncoder, jwtUtil, variantRepository, movementRepository);
         cleanUp();
         memberToken = fixtures.tokenFor(fixtures.saveUser(MEMBER, Role.USER));
         otherToken = fixtures.tokenFor(fixtures.saveUser("other@example.com", Role.USER));

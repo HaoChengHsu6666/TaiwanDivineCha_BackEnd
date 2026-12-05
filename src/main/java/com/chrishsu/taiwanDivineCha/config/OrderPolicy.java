@@ -30,9 +30,13 @@ public class OrderPolicy {
         return unpaidExpiryDays;
     }
 
-    /** 待付款的 ATM 訂單才有付款期限 (下單時間 + N 天)，其餘回傳 null。 */
+    /** 會逾期自動取消的付款方式 (超商取貨付款不會)。 */
+    public static final java.util.List<PaymentMethod> EXPIRING_METHODS =
+            java.util.List.of(PaymentMethod.ATM_TRANSFER, PaymentMethod.CREDIT_CARD);
+
+    /** 待付款的 ATM / 信用卡訂單才有付款期限 (下單時間 + N 天)，其餘回傳 null。 */
     public LocalDateTime paymentDeadline(Order order) {
-        if (order.getPaymentMethod() != PaymentMethod.ATM_TRANSFER
+        if (!EXPIRING_METHODS.contains(order.getPaymentMethod())
                 || order.getStatus() != OrderStatus.PENDING_PAYMENT
                 || order.getCreatedDate() == null) {
             return null;
@@ -40,7 +44,7 @@ public class OrderPolicy {
         return order.getCreatedDate().plusDays(unpaidExpiryDays);
     }
 
-    /** 早於此時間建立且仍未付款的 ATM 訂單即為逾期。 */
+    /** 早於此時間建立且仍未付款的 ATM / 信用卡訂單即為逾期。 */
     public LocalDateTime expiryCutoff(LocalDateTime now) {
         return now.minusDays(unpaidExpiryDays);
     }

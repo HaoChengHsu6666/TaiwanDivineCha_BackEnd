@@ -1,5 +1,6 @@
 package com.chrishsu.taiwanDivineCha.notification;
 
+import com.chrishsu.taiwanDivineCha.mapper.OrderMapper;
 import com.chrishsu.taiwanDivineCha.config.OrderPolicy;
 import com.chrishsu.taiwanDivineCha.model.Order;
 import com.chrishsu.taiwanDivineCha.model.User;
@@ -46,7 +47,7 @@ public class OrderNotificationPublisher {
                 order.getCancelReason(),
                 order.getPaidAt() != null,
                 order.getItems().stream()
-                        .map(item -> new OrderMailSnapshot.Item(item.getProductName(), item.getWeight(),
+                        .map(item -> new OrderMailSnapshot.Item(item.getProductName(), OrderMapper.variantLabel(item),
                                 item.getUnitPrice(), item.getQuantity(), item.getSubtotal()))
                         .toList());
     }

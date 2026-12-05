@@ -7,33 +7,33 @@ import com.chrishsu.taiwanDivineCha.dto.UpdateCartItemRequest;
 import com.chrishsu.taiwanDivineCha.model.Cart;
 import com.chrishsu.taiwanDivineCha.model.CartItem;
 import com.chrishsu.taiwanDivineCha.model.Product;
+import com.chrishsu.taiwanDivineCha.model.ProductVariant;
 import com.chrishsu.taiwanDivineCha.model.User;
 import com.chrishsu.taiwanDivineCha.repository.CartItemRepository;
 import com.chrishsu.taiwanDivineCha.repository.CartRepository;
-import com.chrishsu.taiwanDivineCha.repository.ProductRepository;
+import com.chrishsu.taiwanDivineCha.repository.ProductVariantRepository;
 import com.chrishsu.taiwanDivineCha.service.CartService;
-import com.chrishsu.taiwanDivineCha.util.WeightPricing;
-import jakarta.transaction.Transactional;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
-import java.util.stream.Collectors;
 
+/**
+ * 伺服器端購物車，以規格 (SKU) 為單位：同一購物車同一規格只有一列。
+ * 單價一律取規格目前的售價 (結帳時 OrderServiceImpl 用同一個價格，所以結帳金額等於購物車金額)。
+ * 這裡的庫存檢查只是提早提示；真正防止超賣的是結帳時的條件式扣庫存。
+ */
 @Service
+@RequiredArgsConstructor
 public class CartServiceImpl implements CartService {
 
-    @Autowired
-    private CartRepository cartRepository;
-
-    @Autowired
-    private CartItemRepository cartItemRepository;
-
-    @Autowired
-    private ProductRepository productRepository;
+    private final CartRepository cartRepository;
+    private final CartItemRepository cartItemRepository;
+    private final ProductVariantRepository variantRepository;
 
     @Override
     @Transactional
@@ -48,117 +48,105 @@ public class CartServiceImpl implements CartService {
 
     @Override
     @Transactional
-    public void addToCart(User user, AddToCartRequest addToCartRequest) {
+    public void addToCart(User user, AddToCartRequest request) {
         Cart cart = getOrCreateCart(user);
-        // 下架商品視同不存在 (前台也查不到)
-        Product product = productRepository.findByIdAndActiveTrue(addToCartRequest.getProductId())
+        // 下架的規格 / 商品視同不存在 (前台也看不到)
+        ProductVariant variant = variantRepository.findWithProductById(request.getVariantId())
+                .filter(ProductVariant::isPurchasable)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到此商品，可能已下架。"));
-        if (!WeightPricing.isSupported(addToCartRequest.getWeight())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "重量規格不正確，請選擇一斤、半斤或四兩。");
+
+        CartItem cartItem = cartItemRepository.findByCartAndVariant(cart, variant).orElse(null);
+        int alreadyInCart = cartItem == null ? 0 : cartItem.getQuantity();
+        int newQuantity = alreadyInCart + request.getQuantity();
+        if (variant.getStock() < newQuantity) {
+            String prefix = alreadyInCart > 0 ? "購物車內已有 " + alreadyInCart + " 件，" : "";
+            throw new ResponseStatusException(HttpStatus.CONFLICT, prefix + outOfStockMessage(variant));
         }
 
-        if (product.getStock() < addToCartRequest.getQuantity()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, outOfStockMessage(product));
+        if (cartItem == null) {
+            cartItem = new CartItem();
+            cartItem.setCart(cart);
+            cartItem.setProduct(variant.getProduct());
+            cartItem.setVariant(variant);
         }
-
-        Optional<CartItem> existingCartItem = cartItemRepository.findByCartAndProductAndWeight(cart, product, addToCartRequest.getWeight());
-
-        if (existingCartItem.isPresent()) {
-            CartItem cartItem = existingCartItem.get();
-            int newQuantity = cartItem.getQuantity() + addToCartRequest.getQuantity();
-            if (product.getStock() < newQuantity) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "購物車內已有 " + cartItem.getQuantity() + " 件，" + outOfStockMessage(product));
-            }
-            cartItem.setQuantity(newQuantity);
-            cartItemRepository.save(cartItem);
-        } else {
-            CartItem newCartItem = new CartItem();
-            newCartItem.setCart(cart);
-            newCartItem.setProduct(product);
-            newCartItem.setQuantity(addToCartRequest.getQuantity());
-            newCartItem.setWeight(addToCartRequest.getWeight());
-            cartItemRepository.save(newCartItem);
-        }
+        cartItem.setQuantity(newQuantity);
+        cartItemRepository.save(cartItem);
     }
 
     @Override
     @Transactional
-    public void updateCartItem(User user, UpdateCartItemRequest updateCartItemRequest) {
+    public void updateCartItem(User user, UpdateCartItemRequest request) {
         Cart cart = getOrCreateCart(user);
-        Product product = productRepository.findById(updateCartItemRequest.getProductId())
+        ProductVariant variant = variantRepository.findWithProductById(request.getVariantId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到此商品。"));
+        CartItem cartItem = cartItemRepository.findByCartAndVariant(cart, variant)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "購物車內沒有此商品。"));
 
-        Optional<CartItem> existingCartItem = cartItemRepository.findByCartAndProductAndWeight(cart, product, updateCartItemRequest.getWeight());
-
-        if (existingCartItem.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "購物車內沒有此商品。");
-        }
-
-        CartItem cartItem = existingCartItem.get();
-        int newQuantity = updateCartItemRequest.getQuantity();
-
+        int newQuantity = request.getQuantity();
         if (newQuantity == 0) {
+            cart.getCartItems().remove(cartItem);
             cartItemRepository.delete(cartItem);
-        } else {
-            if (!Boolean.TRUE.equals(product.getActive())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "此商品已下架，只能從購物車移除。");
-            }
-            if (product.getStock() < newQuantity) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, outOfStockMessage(product));
-            }
-            cartItem.setQuantity(newQuantity);
-            cartItemRepository.save(cartItem);
+            return;
         }
+        if (!variant.isPurchasable()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "此商品已下架，只能從購物車移除。");
+        }
+        if (variant.getStock() < newQuantity) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, outOfStockMessage(variant));
+        }
+        cartItem.setQuantity(newQuantity);
+        cartItemRepository.save(cartItem);
     }
 
     @Override
     @Transactional
-    public void removeCartItem(User user, String productId, Integer weight) {
+    public void removeCartItem(User user, Long variantId) {
         Cart cart = getOrCreateCart(user);
-        Product product = productRepository.findById(productId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "找不到此商品。"));
-
-        cartItemRepository.deleteByCartAndProductAndWeight(cart, product, weight);
-    }
-
-    private static String outOfStockMessage(Product product) {
-        return product.getStock() > 0
-                ? "「" + product.getName() + "」庫存不足，目前剩 " + product.getStock() + " 件。"
-                : "「" + product.getName() + "」已售完。";
+        cart.getCartItems().removeIf(item -> item.getVariant().getId().equals(variantId)); // orphanRemoval 刪除該列
     }
 
     @Override
+    @Transactional
     public CartDto getCart(User user) {
         Cart cart = getOrCreateCart(user);
-        List<CartItem> cartItems = cart.getCartItems();
-
-        List<CartItemDto> cartItemDtos = cartItems.stream().map(cartItem -> {
-            Product product = cartItem.getProduct();
-            CartItemDto dto = new CartItemDto();
-
-            // 與訂單共用同一套重量換算，結帳金額才會與購物車一致
-            int adjustedPrice = WeightPricing.unitPrice(product.getPrice(), cartItem.getWeight());
-
-            dto.setProductId(product.getId());
-            dto.setProductName(product.getName());
-            dto.setImageUrl(product.getImageUrl());
-            dto.setCategory(product.getCategory());
-            dto.setPrice(adjustedPrice);
-            dto.setStock(product.getStock());
-            dto.setActive(Boolean.TRUE.equals(product.getActive())); // 已下架的項目前端提示移除，結帳會被擋下
-            dto.setQuantity(cartItem.getQuantity());
-            dto.setWeight(cartItem.getWeight());
-            dto.setSubtotal(adjustedPrice * cartItem.getQuantity());
-            return dto;
-        }).collect(Collectors.toList());
+        List<CartItemDto> items = cart.getCartItems().stream()
+                .sorted(Comparator.comparing(CartItem::getCartItemId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .map(CartServiceImpl::toDto)
+                .toList();
 
         CartDto cartDto = new CartDto();
         cartDto.setCartId(cart.getCartId());
         cartDto.setUserId(user.getUserId());
-        cartDto.setCartItems(cartItemDtos);
-        cartDto.setTotalAmount(cartItemDtos.stream().mapToInt(CartItemDto::getSubtotal).sum());
-
+        cartDto.setCartItems(items);
+        cartDto.setTotalAmount(items.stream().mapToInt(CartItemDto::getSubtotal).sum());
         return cartDto;
+    }
+
+    private static CartItemDto toDto(CartItem cartItem) {
+        ProductVariant variant = cartItem.getVariant();
+        Product product = variant.getProduct();
+        CartItemDto dto = new CartItemDto();
+        dto.setProductId(product.getId());
+        dto.setProductName(product.getName());
+        dto.setImageUrl(product.getImageUrl());
+        dto.setCategory(product.getCategory());
+        dto.setVariantId(variant.getId());
+        dto.setSku(variant.getSku());
+        dto.setVariantType(variant.getType());
+        dto.setVariantLabel(variant.getLabel());
+        dto.setNetWeightGrams(variant.getNetWeightGrams());
+        dto.setPrice(variant.getPrice());
+        dto.setStock(variant.getStock());
+        dto.setActive(variant.isPurchasable()); // 已下架的項目前端提示移除，結帳會被擋下
+        dto.setQuantity(cartItem.getQuantity());
+        dto.setSubtotal(variant.getPrice() * cartItem.getQuantity());
+        return dto;
+    }
+
+    private static String outOfStockMessage(ProductVariant variant) {
+        String name = InventoryService.displayName(variant);
+        return variant.getStock() > 0
+                ? "「" + name + "」庫存不足，目前剩 " + variant.getStock() + " 件。"
+                : "「" + name + "」已售完。";
     }
 }

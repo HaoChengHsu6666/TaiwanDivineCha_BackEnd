@@ -40,6 +40,8 @@ public class AdminOrderServiceImpl implements AdminOrderService {
     private final OrderStatusHistoryRepository historyRepository;
     private final OrderStatusService orderStatusService;
     private final OrderMapper orderMapper;
+    private final com.chrishsu.taiwanDivineCha.payment.EcpayPaymentService paymentService;
+    private final com.chrishsu.taiwanDivineCha.logistics.LogisticsEventRepository logisticsEventRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -82,7 +84,14 @@ public class AdminOrderServiceImpl implements AdminOrderService {
         dto.setHistory(historyRepository.findByOrderOrderByHistoryIdAsc(order).stream()
                 .map(orderMapper::toHistoryDto)
                 .toList());
-        dto.setAllowedActions(List.copyOf(OrderTransitions.allowedActions(order.getDeliveryMethod(), order.getStatus())));
+        dto.setAllowedActions(OrderTransitions.allowedActions(order.getDeliveryMethod(), order.getStatus()).stream()
+                .filter(action -> OrderTransitions.adminMayApply(order.getPaymentMethod(), action))
+                .toList());
+        dto.setPayments(paymentService.transactionsOf(order));
+        dto.setLogisticsEvents(logisticsEventRepository.findByOrderOrderByIdAsc(order).stream()
+                .map(e -> new AdminOrderDetailDto.LogisticsEventDto(e.getEventType().name(),
+                        e.getEventType().getLabel(), e.getRtnCode(), e.getRtnMsg(), e.getReceivedAt()))
+                .toList());
         return dto;
     }
 

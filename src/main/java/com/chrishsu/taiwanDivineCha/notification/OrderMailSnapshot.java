@@ -35,6 +35,7 @@ public record OrderMailSnapshot(
         boolean paid,
         List<Item> items) {
 
-    public record Item(String productName, int weight, int unitPrice, int quantity, int subtotal) {
+    /** variantLabel：規格名稱，例如「150g (四兩)」(可為 null)。 */
+    public record Item(String productName, String variantLabel, int unitPrice, int quantity, int subtotal) {
     }
 }

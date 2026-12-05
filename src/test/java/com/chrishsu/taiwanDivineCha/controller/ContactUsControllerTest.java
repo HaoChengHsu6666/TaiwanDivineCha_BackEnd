@@ -15,6 +15,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -76,8 +77,10 @@ class ContactUsControllerTest {
         mockMvc.perform(submit("{\"inquiryItem\":\"企業禮盒\",\"companyName\":\"測試公司\","
                         + "\"contactPerson\":\"王小明\",\"contactPhone\":\"0912345678\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.message").value("請填寫電子郵件"));
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value("請填寫電子郵件"))
+                .andExpect(jsonPath("$.message").value("請填寫電子郵件"))
+                .andExpect(jsonPath("$.errors.email").value("請填寫電子郵件"));
         assertThat(contactUsRepository.count()).isZero();
     }
 
@@ -96,6 +99,6 @@ class ContactUsControllerTest {
     void malformedJsonValueReturns400() throws Exception {
         mockMvc.perform(submit(VALID.replace("2026-12-31", "not-a-date")))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("表單資料格式不正確"));
+                .andExpect(jsonPath("$.message").value("資料格式不正確，請重新整理頁面後再試。"));
     }
 }

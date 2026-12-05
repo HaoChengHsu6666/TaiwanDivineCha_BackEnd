@@ -1,7 +1,10 @@
 package com.chrishsu.taiwanDivineCha.bootstrap;
 
 import com.chrishsu.taiwanDivineCha.constant.ProductCategory;
+import com.chrishsu.taiwanDivineCha.constant.VariantType;
 import com.chrishsu.taiwanDivineCha.model.Product;
+import com.chrishsu.taiwanDivineCha.model.ProductVariant;
+import com.chrishsu.taiwanDivineCha.service.impl.InventoryService;
 import com.chrishsu.taiwanDivineCha.repository.ProductRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -22,11 +25,11 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 全新資料庫的預設商品：啟動時 (Hibernate 建好資料表之後) 若 products 表是空的，
- * 就寫入 {@code seed/products.json} 的 8 款預設茶品 (皆為上架狀態)。
+ * 全新資料庫的預設商品：啟動時 (Flyway 建好資料表之後) 若 products 表是空的，
+ * 就寫入 {@code seed/products.json} 的 8 款預設茶品與它們的規格 (皆為上架狀態)，期初庫存記入庫存帳。
  * <p>
  * 只要已經有任何商品 (包含下架的) 就什麼都不做，所以絕不會覆蓋後台的編輯。
- * 內容與 {@code sql/product.sql} 相同 (那份 SQL 使用 MySQL 專用語法，H2 測試無法執行；ProductSeederTest 會檢查兩者一致)。
+ * 規格與售價和 V2__product_variants.sql 對既有商品的轉換一致 (600g 原價與原庫存、300g ×0.5、150g ×0.25、庫存 0)。
  * 關閉：{@code SEED_PRODUCTS_ENABLED=false}。
  */
 @Slf4j
@@ -39,15 +42,18 @@ public class ProductSeeder implements ApplicationRunner {
   private final ProductRepository productRepository;
   private final ObjectMapper objectMapper;
   private final TransactionTemplate transactionTemplate;
+  private final InventoryService inventoryService;
   private final boolean enabled;
 
   public ProductSeeder(ProductRepository productRepository,
                        ObjectMapper objectMapper,
                        TransactionTemplate transactionTemplate,
+                       InventoryService inventoryService,
                        @Value("${app.seed.products.enabled:true}") boolean enabled) {
     this.productRepository = productRepository;
     this.objectMapper = objectMapper;
     this.transactionTemplate = transactionTemplate;
+    this.inventoryService = inventoryService;
     this.enabled = enabled;
   }
 
@@ -69,8 +75,10 @@ public class ProductSeeder implements ApplicationRunner {
     }
     List<SeedProduct> seeds = loadSeeds();
     try {
-      transactionTemplate.executeWithoutResult(status ->
-          productRepository.saveAll(seeds.stream().map(SeedProduct::toEntity).toList()));
+      transactionTemplate.executeWithoutResult(status -> {
+        List<Product> saved = productRepository.saveAllAndFlush(seeds.stream().map(SeedProduct::toEntity).toList());
+        saved.forEach(product -> product.getVariants().forEach(variant -> inventoryService.recordInitial(variant, null)));
+      });
     } catch (DataIntegrityViolationException e) {
       // 多個執行個體同時啟動時，另一個已經先寫入了
       log.warn("Product seed skipped: products were inserted concurrently");
@@ -89,8 +97,8 @@ public class ProductSeeder implements ApplicationRunner {
   }
 
   record SeedProduct(String id, String name, ProductCategory category, String imageUrl,
-                     List<String> detailImages, String description, Integer price, Integer stock,
-                     String weight, List<String> features, String origin, LocalDateTime createdDate) {
+                     List<String> detailImages, String description, List<String> features, String origin,
+                     LocalDateTime createdDate, List<SeedVariant> variants) {
 
     Product toEntity() {
       Product product = new Product();
@@ -100,15 +108,32 @@ public class ProductSeeder implements ApplicationRunner {
       product.setImageUrl(imageUrl);
       product.setDetailImages(detailImages == null ? List.of() : detailImages);
       product.setDescription(description);
-      product.setPrice(price);
-      product.setStock(stock);
-      product.setWeight(weight);
       product.setFeatures(features == null ? List.of() : features);
       product.setOrigin(origin);
       product.setActive(true);
       // 固定的建立時間 (依序遞增)，讓前台維持原本的排列順序
       product.setCreatedDate(createdDate);
+      int order = 1;
+      for (SeedVariant seed : variants) {
+        product.addVariant(seed.toEntity(order++));
+      }
       return product;
+    }
+  }
+
+  record SeedVariant(String sku, VariantType type, String label, Integer netWeightGrams, Integer price, Integer stock) {
+
+    ProductVariant toEntity(int sortOrder) {
+      ProductVariant variant = new ProductVariant();
+      variant.setSku(sku);
+      variant.setType(type);
+      variant.setLabel(label);
+      variant.setNetWeightGrams(netWeightGrams);
+      variant.setPrice(price);
+      variant.setStock(stock == null ? 0 : stock);
+      variant.setActive(true);
+      variant.setSortOrder(sortOrder);
+      return variant;
     }
   }
 }

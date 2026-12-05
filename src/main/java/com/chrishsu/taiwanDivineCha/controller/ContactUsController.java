@@ -26,20 +26,6 @@ public class ContactUsController {
         contactUsService.createContactUs(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(new ApiResponse(true, "表單已成功提交"));
     }
+    // 驗證失敗 / JSON 格式錯誤 → GlobalExceptionHandler 回 400 ProblemDetail (detail / message 為第一個欄位的中文訊息)
 
-    // 驗證失敗：回 400 與第一個欄位的中文錯誤訊息，格式與成功時相同 (ApiResponse)
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ApiResponse> handleValidation(MethodArgumentNotValidException ex) {
-        String message = ex.getBindingResult().getFieldErrors().stream()
-                .findFirst()
-                .map(FieldError::getDefaultMessage)
-                .orElse("表單資料不正確");
-        return ResponseEntity.badRequest().body(new ApiResponse(false, message));
-    }
-
-    // JSON 格式錯誤 (例如日期或數字格式不符)
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ApiResponse> handleUnreadable(HttpMessageNotReadableException ex) {
-        return ResponseEntity.badRequest().body(new ApiResponse(false, "表單資料格式不正確"));
-    }
 }

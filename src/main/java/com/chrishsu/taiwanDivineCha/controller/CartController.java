@@ -31,11 +31,10 @@ public class CartController {
         return ResponseEntity.ok().build();
     }
 
-    @DeleteMapping("/items/{productId}")
-    public ResponseEntity<Void> removeCartItem(@AuthenticationPrincipal User user, 
-                                               @PathVariable String productId, 
-                                               @RequestParam Integer weight) {
-        cartService.removeCartItem(user, productId, weight);
+    /** 從購物車移除某規格 (不在購物車內也回 204)。 */
+    @DeleteMapping("/items/{variantId}")
+    public ResponseEntity<Void> removeCartItem(@AuthenticationPrincipal User user, @PathVariable Long variantId) {
+        cartService.removeCartItem(user, variantId);
         return ResponseEntity.noContent().build();
     }
 

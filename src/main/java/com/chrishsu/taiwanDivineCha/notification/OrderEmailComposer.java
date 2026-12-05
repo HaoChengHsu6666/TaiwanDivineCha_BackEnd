@@ -64,6 +64,12 @@ public class OrderEmailComposer {
                     + "戶名：" + esc(shop.getAccountName()) + "<br>"
                     + "您登記的轉出帳號後五碼：" + esc(order.atmAccountLast5()));
             paragraph(body, "我們確認入帳後會寄信通知您，並盡快安排出貨。");
+        } else if (order.paymentMethod() == PaymentMethod.CREDIT_CARD) {
+            String deadline = order.paymentDeadline() != null
+                    ? "請於 <strong>" + format(order.paymentDeadline()) + "</strong> 前" : "請";
+            paragraph(body, "<strong>付款方式：信用卡 (綠界)</strong><br>"
+                    + "若尚未完成付款，" + deadline + "至「我的訂單」或訂單頁面點選「前往付款」，逾期未付款的訂單將自動取消。"
+                    + "完成付款後會再寄信通知您。");
         } else {
             paragraph(body, "<strong>付款方式：超商取貨付款</strong><br>"
                     + "商品送達「" + esc(order.pickupStoreName()) + "」後，請於 " + shop.getPickupPaymentDays()
@@ -97,7 +103,10 @@ public class OrderEmailComposer {
     private void cancelled(StringBuilder body, OrderMailSnapshot order) {
         paragraph(body, "您的訂單已取消。");
         paragraph(body, "取消原因：" + (order.cancelReason() != null ? esc(order.cancelReason()) : "—"));
-        if (order.paid()) {
+        if (order.paid() && order.paymentMethod() == PaymentMethod.CREDIT_CARD) {
+            paragraph(body, "您以信用卡支付的款項 <strong>" + money(order.totalAmount())
+                    + "</strong> 將退回原信用卡，實際入帳時間依發卡銀行作業而定。");
+        } else if (order.paid()) {
             paragraph(body, "您已支付的款項 <strong>" + money(order.totalAmount())
                     + "</strong>，我們將盡快與您聯繫辦理退款。");
         }
@@ -130,8 +139,11 @@ public class OrderEmailComposer {
                 .append("<th ").append(cell).append(">商品</th><th ").append(cell).append(">單價</th>")
                 .append("<th ").append(cell).append(">數量</th><th ").append(cell).append(">小計</th></tr>");
         for (OrderMailSnapshot.Item item : order.items()) {
-            body.append("<tr><td ").append(cell).append(">").append(esc(item.productName()))
-                    .append(" (").append(item.weight()).append("g)</td>")
+            body.append("<tr><td ").append(cell).append(">").append(esc(item.productName()));
+            if (item.variantLabel() != null) {
+                body.append("（").append(esc(item.variantLabel())).append("）"); // 規格名稱由後台輸入，同樣要跳脫
+            }
+            body.append("</td>")
                     .append("<td ").append(cell).append(">").append(money(item.unitPrice())).append("</td>")
                     .append("<td ").append(cell).append(">").append(item.quantity()).append("</td>")
                     .append("<td ").append(cell).append(">").append(money(item.subtotal())).append("</td></tr>");

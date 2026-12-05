@@ -19,12 +19,12 @@ public class ProductDto {
     private String imageUrl;
     private List<String> detailImages;
     private String description;
-    /** 一斤 (600g) 的價格；半斤、四兩依 util/WeightPricing 換算。 */
-    private Integer price;
-    /** 庫存 (件數，不分重量規格)。 */
-    private Integer stock;
-    /** 包裝規格說明 (選填、僅供顯示)。 */
-    private String weight;
+    /** 上架規格中最低的售價 (列表顯示「NT$ xxx 起」)；沒有上架規格時為 null。 */
+    private Integer minPrice;
+    /** 上架規格的庫存總和 (列表判斷是否售完)。 */
+    private Integer totalStock;
+    /** 規格 (依 sortOrder)。前台只有上架的規格；後台包含下架的規格與後台欄位。 */
+    private List<ProductVariantDto> variants;
     private List<String> features;
     private String origin;
     private Boolean active;
