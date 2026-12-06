@@ -72,6 +72,34 @@ public class EcpayPaymentService {
         this.entityManager = entityManager;
         this.backendUrl = stripSlash(backendUrl);
         this.frontendUrl = stripSlash(frontendUrl);
+        checkPublicUrls(ecpay.isEnabled(), this.backendUrl, this.frontendUrl);
+    }
+
+    /**
+     * 開啟刷卡時，BACKEND_URL 與 FRONTEND_URL 必須同為本機或同為公開網址。正式環境只設了 ECPAY_ENABLED、忘了
+     * BACKEND_URL 時，付款表單會送到 http://localhost:8080 (使用者自己的電腦)，綠界的 ReturnURL 也收不到通知 →
+     * 直接拒絕啟動並說明要設哪個變數，而不是讓顧客付款時才失敗。
+     */
+    static void checkPublicUrls(boolean enabled, String backendUrl, String frontendUrl) {
+        if (!enabled) {
+            return;
+        }
+        boolean backendLocal = isLocal(backendUrl);
+        boolean frontendLocal = isLocal(frontendUrl);
+        if (backendLocal && !frontendLocal) {
+            throw new IllegalStateException("ECPay is enabled but BACKEND_URL is " + backendUrl
+                    + ": set BACKEND_URL to the public backend origin (e.g. https://<api>.onrender.com)");
+        }
+        if (frontendLocal && !backendLocal) {
+            throw new IllegalStateException("ECPay is enabled but FRONTEND_URL is " + frontendUrl
+                    + ": set FRONTEND_URL to the public storefront origin (e.g. https://<shop>.vercel.app)");
+        }
+    }
+
+    private static boolean isLocal(String url) {
+        String host = java.net.URI.create(url).getHost();
+        return host == null || host.equals("localhost") || host.equals("127.0.0.1") || host.equals("[::1]")
+                || host.endsWith(".localhost");
     }
 
     public boolean isEnabled() {
