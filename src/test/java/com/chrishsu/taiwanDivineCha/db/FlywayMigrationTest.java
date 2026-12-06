@@ -39,7 +39,8 @@ class FlywayMigrationTest {
     }
 
     private Flyway flyway(String target) {
-        return Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target(target).load();
+        return Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target(target)
+                .callbacks(new db.migration.LegacyIndexesBeforeV2Callback()).load(); // 與 Spring 的設定相同 (FlywayConfig)
     }
 
     @Test
@@ -108,5 +109,98 @@ class FlywayMigrationTest {
         assertThatThrownBy(() -> jdbc.update("INSERT INTO cart_item (cart_id, product_id, variant_id, quantity, created_date, last_modified_date) "
                 + "SELECT 1, 'dongding', id, 1, " + NOW + ", " + NOW + " FROM product_variants WHERE sku = 'dongding-LL300'"))
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    /** 寫入一個 V1 格式的會員、商品 (600g 庫存 42) 與購物車 (300g × 2)。 */
+    private void insertLegacyRows() {
+        jdbc.update("INSERT INTO users (user_id, email, is_email_verified, is_profile_completed, role, create_date, last_modified_date) "
+                + "VALUES (1, 'm@example.com', 1, 0, 'USER', " + NOW + ", " + NOW + ")");
+        jdbc.update("INSERT INTO products (id, name, category, image_url, price, stock, weight, active, created_date, last_modified_date) "
+                + "VALUES ('Mucha_Tieguanyin', '木柵鐵觀音', 'OOLONG_TEA', '/m.jpg', 1000, 42, '600g', 1, " + NOW + ", " + NOW + ")");
+        jdbc.update("INSERT INTO cart (cart_id, user_id, created_date, last_modified_date) VALUES (1, 1, " + NOW + ", " + NOW + ")");
+        jdbc.update("INSERT INTO cart_item (cart_item_id, cart_id, product_id, quantity, weight, created_date, last_modified_date) "
+                + "VALUES (1, 1, 'Mucha_Tieguanyin', 2, 300, " + NOW + ", " + NOW + ")");
+    }
+
+    /**
+     * 正式環境 (TiDB) 的狀況：V2 之後 cart_item 又有 weight INT NOT NULL (無預設值，還在舊的
+     * (cart_id, product_id, weight) 唯一鍵裡)，products 也多了 price / stock NOT NULL。新版的 INSERT 不寫這些欄位 →
+     * 1364 "Field 'weight' doesn't have a default value" → 加入購物車 500。V4 要把它們清掉。
+     */
+    static void reintroduceLegacyColumns(JdbcTemplate jdbc) {
+        jdbc.execute("ALTER TABLE cart_item ADD COLUMN weight INT DEFAULT 0 NOT NULL");
+        jdbc.execute("ALTER TABLE cart_item ALTER COLUMN weight DROP DEFAULT");
+        jdbc.execute("CREATE UNIQUE INDEX uk_legacy_cart_item_weight ON cart_item (cart_id, product_id, weight)");
+        jdbc.execute("ALTER TABLE products ADD COLUMN price INT DEFAULT 0 NOT NULL");
+        jdbc.execute("ALTER TABLE products ALTER COLUMN price DROP DEFAULT");
+        jdbc.execute("ALTER TABLE products ADD COLUMN stock INT DEFAULT 0 NOT NULL");
+        jdbc.execute("ALTER TABLE products ALTER COLUMN stock DROP DEFAULT");
+        jdbc.execute("ALTER TABLE order_items MODIFY COLUMN weight INT NOT NULL");
+    }
+
+    private int legacyColumnCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE "
+                + "(TABLE_NAME = 'CART_ITEM' AND COLUMN_NAME = 'WEIGHT') "
+                + "OR (TABLE_NAME = 'PRODUCTS' AND COLUMN_NAME IN ('PRICE', 'STOCK', 'WEIGHT'))", Integer.class);
+    }
+
+    /** 新版程式加入購物車時的 INSERT (與正式環境錯誤訊息中的語句相同，不含 weight)。 */
+    private void insertCartItemLikeTheApp(String sku) {
+        jdbc.update("INSERT INTO cart_item (cart_id, created_date, last_modified_date, product_id, quantity, variant_id) "
+                + "SELECT 1, " + NOW + ", " + NOW + ", product_id, 1, id FROM product_variants WHERE sku = ?", sku);
+    }
+
+    @Test
+    void v4RemovesLegacyColumnsThatReappearedAfterV2() {
+        flyway("1").migrate();
+        insertLegacyRows();
+        flyway("3").migrate();
+        reintroduceLegacyColumns(jdbc);
+        assertThatThrownBy(() -> insertCartItemLikeTheApp("Mucha_Tieguanyin-LL600"))
+                .as("reproduces the production error before V4").isInstanceOf(DataIntegrityViolationException.class);
+
+        flyway("latest").migrate();
+
+        assertThat(legacyColumnCount()).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.INDEXES "
+                + "WHERE INDEX_NAME = 'UK_LEGACY_CART_ITEM_WEIGHT'", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS "
+                + "WHERE TABLE_NAME = 'ORDER_ITEMS' AND COLUMN_NAME = 'WEIGHT'", String.class)).isEqualTo("YES");
+        insertCartItemLikeTheApp("Mucha_Tieguanyin-LL600"); // 不再失敗
+        assertThat(jdbc.queryForList("SELECT v.sku, ci.quantity FROM cart_item ci JOIN product_variants v ON v.id = ci.variant_id "
+                        + "ORDER BY v.sku"))
+                .extracting(r -> r.get("SKU") + "|" + r.get("QUANTITY"))
+                .containsExactly("Mucha_Tieguanyin-LL300|2", "Mucha_Tieguanyin-LL600|1");
+        // 新的唯一鍵 (cart_id, variant_id) 仍在
+        assertThatThrownBy(() -> insertCartItemLikeTheApp("Mucha_Tieguanyin-LL600"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    /** 舊資料庫在 V2 之前就有 (cart_id, product_id, weight) 唯一鍵：V2 → V4 照樣完成，購物車可寫入。 */
+    @Test
+    void legacyUniqueKeyOnWeightBeforeV2DoesNotBlockTheUpgrade() {
+        flyway("1").migrate();
+        insertLegacyRows();
+        jdbc.execute("CREATE UNIQUE INDEX uk_legacy_cart_item_weight ON cart_item (cart_id, product_id, weight)");
+
+        flyway("latest").migrate();
+
+        assertThat(legacyColumnCount()).isZero();
+        insertCartItemLikeTheApp("Mucha_Tieguanyin-LL600");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM cart_item", Integer.class)).isEqualTo(2);
+    }
+
+    /** 全新資料庫 (V1→V4) 上 V4 什麼都不做；重複執行也不會出錯。 */
+    @Test
+    void v4IsANoOpOnACleanSchemaAndSafeToRepeat() throws Exception {
+        flyway("latest").migrate();
+        assertThat(flyway("latest").info().current().getVersion().getVersion()).isEqualTo("4");
+        try (java.sql.Connection connection = dataSource.getConnection()) {
+            db.migration.V4__cleanup_legacy_columns.cleanUp(connection);
+            db.migration.V4__cleanup_legacy_columns.cleanUp(connection);
+        }
+        assertThat(legacyColumnCount()).isZero();
+        assertThat(jdbc.queryForObject("SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS "
+                + "WHERE TABLE_NAME = 'ORDER_ITEMS' AND COLUMN_NAME = 'WEIGHT'", String.class)).isEqualTo("YES");
     }
 }
