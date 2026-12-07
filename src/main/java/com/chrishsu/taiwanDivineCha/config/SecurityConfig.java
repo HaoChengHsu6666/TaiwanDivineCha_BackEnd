@@ -72,6 +72,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
                         // --- 超商門市查詢 (結帳選門市)：唯讀、公開 ---
                         .requestMatchers(HttpMethod.GET, "/api/stores/**").permitAll()
+                        // --- 購物車計價預覽：訪客 (localStorage 購物車) 也能看到伺服器計算的優惠；有 token 時照樣辨識會員 ---
+                        .requestMatchers(HttpMethod.POST, "/api/cart/preview").permitAll()
                         // --- 金流 / 物流：設定 (前台是否顯示信用卡)、綠界 server-to-server 回呼 (以 CheckMacValue 驗證)、
                         //     模擬付款頁 (只在 mock 模式，否則 404) ---
                         .requestMatchers(HttpMethod.GET, "/api/payments/config").permitAll()

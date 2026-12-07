@@ -149,6 +149,18 @@ public class OrderEmailComposer {
                     .append("<td ").append(cell).append(">").append(money(item.subtotal())).append("</td></tr>");
         }
         body.append("</table>");
+        OrderMailSnapshot.Pricing pricing = order.pricing();
+        if (pricing != null && pricing.hasAdjustments()) {
+            StringBuilder s = new StringBuilder("商品小計：").append(money(pricing.subtotal()));
+            if (pricing.promotionDiscount() > 0) {
+                s.append("<br>優惠「").append(esc(pricing.promotionName())).append("」：-").append(money(pricing.promotionDiscount()));
+            }
+            if (pricing.couponDiscount() > 0) {
+                s.append("<br>優惠碼 ").append(esc(pricing.couponCode())).append("：-").append(money(pricing.couponDiscount()));
+            }
+            s.append("<br>運費：").append(pricing.shippingFee() > 0 ? money(pricing.shippingFee()) : "免運");
+            paragraph(body, s.toString());
+        }
         paragraph(body, "<strong>總金額：" + money(order.totalAmount()) + "</strong>");
     }
 

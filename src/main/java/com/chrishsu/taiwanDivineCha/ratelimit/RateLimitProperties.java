@@ -41,6 +41,7 @@ public class RateLimitProperties {
         map.put(RateLimitRule.REGISTER, new Limit(5, Duration.ofHours(1)));          // 每次都會寄信
         map.put(RateLimitRule.FORGOT_PASSWORD, new Limit(5, Duration.ofHours(1)));   // 每次都可能寄信
         map.put(RateLimitRule.CONTACT, new Limit(5, Duration.ofHours(1)));
+        map.put(RateLimitRule.CART_PREVIEW, new Limit(120, Duration.ofMinutes(5))); // 購物車頁每次改數量都會預覽
         return map;
     }
 

@@ -39,6 +39,7 @@ public class OrderStatusServiceImpl implements OrderStatusService {
     private final OrderNotificationPublisher notificationPublisher;
     private final PaymentRefundService paymentRefundService;
     private final EntityManager entityManager;
+    private final com.chrishsu.taiwanDivineCha.repository.CouponRepository couponRepository;
 
     @Override
     @Transactional
@@ -94,6 +95,9 @@ public class OrderStatusServiceImpl implements OrderStatusService {
                 order.setCancelledAt(now);
                 order.setCancelReason(cleanNote);
                 restoreStock(order, actor);
+                if (order.getCouponCode() != null) {
+                    couponRepository.release(order.getCouponCode(), now); // 取消的訂單歸還優惠碼使用次數
+                }
                 if (from == OrderStatus.PAID) {
                     // 已付款 → 已退款：線上付款的交易一併退款 (模擬金流直接完成；其餘標記待退款)，ATM 由店家匯回
                     order.setRefundedAt(now);

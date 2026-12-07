@@ -26,7 +26,14 @@ public class OrderDto {
     private String pickupStoreAddress;
     private String notes;
     private String atmAccountLast5;
+    /** 實付金額 = subtotalAmount - promotionDiscount - couponDiscount + shippingFee。 */
     private Integer totalAmount;
+    private Integer subtotalAmount;
+    private String promotionName;
+    private Integer promotionDiscount;
+    private String couponCode;
+    private Integer couponDiscount;
+    private Integer shippingFee;
     private String trackingNumber;
     private String cancelReason;
     /** 顧客可否在「我的訂單」自行取消 (util/OrderTransitions.customerCanCancel)。 */

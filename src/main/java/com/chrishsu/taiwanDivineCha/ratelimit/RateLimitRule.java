@@ -11,7 +11,9 @@ public enum RateLimitRule {
     CAPTCHA("captcha", HttpMethod.GET, "/api/auth/captcha"),
     REGISTER("register", HttpMethod.POST, "/api/auth/register"),
     FORGOT_PASSWORD("forgot-password", HttpMethod.POST, "/api/auth/forgot-password"),
-    CONTACT("contact", HttpMethod.POST, "/api/contactUs");
+    CONTACT("contact", HttpMethod.POST, "/api/contactUs"),
+    /** 公開的購物車預覽 (可試優惠碼)：寬鬆的上限，擋下大量猜碼。 */
+    CART_PREVIEW("cart-preview", HttpMethod.POST, "/api/cart/preview");
 
     /** Redis key 與設定檔用的名稱 (app.rate-limit.limits.&lt;key&gt;)。 */
     private final String key;

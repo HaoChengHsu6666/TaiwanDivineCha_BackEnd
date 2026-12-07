@@ -27,6 +27,12 @@ import com.chrishsu.taiwanDivineCha.service.OrderStatusService;
 import com.chrishsu.taiwanDivineCha.store.ConvenienceStore;
 import com.chrishsu.taiwanDivineCha.store.StoreCatalog;
 import com.chrishsu.taiwanDivineCha.payment.ecpay.EcpayProperties;
+import com.chrishsu.taiwanDivineCha.pricing.CouponCodes;
+import com.chrishsu.taiwanDivineCha.pricing.PricingLine;
+import com.chrishsu.taiwanDivineCha.pricing.PricingResult;
+import com.chrishsu.taiwanDivineCha.pricing.PricingService;
+import com.chrishsu.taiwanDivineCha.repository.CouponRepository;
+import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -60,6 +66,8 @@ public class OrderServiceImpl implements OrderService {
     private final OrderStatusService orderStatusService;
     private final StoreCatalog storeCatalog;
     private final EcpayProperties ecpay;
+    private final PricingService pricingService;
+    private final CouponRepository couponRepository;
     private final SecureRandom random = new SecureRandom();
 
     @Override
@@ -73,6 +81,24 @@ public class OrderServiceImpl implements OrderService {
                 .filter(c -> !c.getCartItems().isEmpty())
                 .orElseThrow(() -> badRequest("購物車是空的，無法建立訂單。"));
 
+        // 已下架的商品先擋下 (優惠碼與扣庫存之前)
+        for (CartItem cartItem : cart.getCartItems()) {
+            if (!cartItem.getVariant().isPurchasable()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "「" + cartItem.getVariant().getProduct().getName() + "」已下架，請從購物車移除後再結帳。");
+            }
+        }
+
+        // 金額一律由伺服器計算 (與購物車預覽同一套規則)；輸入了優惠碼但不能用 → 下單失敗並說明原因，不默默忽略
+        PricingResult pricing = pricingService.price(cart.getCartItems().stream()
+                .map(item -> new PricingLine(item.getVariant(), item.getQuantity())).toList(), request.getCouponCode());
+        if (CouponCodes.normalize(request.getCouponCode()) != null && pricing.coupon() == null) {
+            throw badRequest(pricing.couponError());
+        }
+        if (pricing.finalTotal() <= 0) {
+            throw badRequest("訂單金額需大於 0，請調整購物車內容或優惠碼。");
+        }
+
         String orderNumber = generateOrderNumber();
 
         // 固定的上鎖順序：依規格 id 由小到大扣庫存。兩張購物車同時結帳、內容相同但加入順序相反時，
@@ -85,10 +111,6 @@ public class OrderServiceImpl implements OrderService {
         for (CartItem cartItem : lines) {
             ProductVariant variant = cartItem.getVariant();
             Product product = variant.getProduct();
-            if (!variant.isPurchasable()) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "「" + product.getName() + "」已下架，請從購物車移除後再結帳。");
-            }
             // 庫存不足時整筆交易回滾 (先前已扣的規格也會還原)，購物車保持原樣
             inventoryService.deductForOrder(variant, cartItem.getQuantity(), orderNumber, user.getUserId());
 
@@ -107,13 +129,28 @@ public class OrderServiceImpl implements OrderService {
             total += item.getSubtotal();
         }
 
+        // 優惠碼使用次數：條件式 UPDATE (同時搶最後一次只有一筆成功)；在同一交易中，訂單回滾時一併還原。
+        // 上鎖順序：購物車 → 規格 (由小到大) → 優惠碼，與取消訂單 (訂單 → 規格 → 優惠碼) 一致，不會死結
+        if (pricing.coupon() != null && couponRepository.claim(pricing.coupon().getId(), LocalDateTime.now()) == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "此優惠碼已被使用完畢，請移除優惠碼後再結帳。");
+        }
+        if (total != pricing.itemsSubtotal()) { // 同一份購物車、同一個價格：不應發生
+            throw new IllegalStateException("Order subtotal " + total + " != priced subtotal " + pricing.itemsSubtotal());
+        }
+
         order.setUser(user);
         order.setStatus(OrderStatus.PENDING_PAYMENT);
         order.setRecipientName(request.getRecipientName().trim());
         order.setRecipientEmail(request.getRecipientEmail().trim());
         order.setRecipientPhone(request.getRecipientPhone());
         order.setNotes(trimToNull(request.getNotes()));
-        order.setTotalAmount(total);
+        order.setSubtotalAmount(pricing.itemsSubtotal());
+        order.setPromotionName(pricing.promotion() == null ? null : pricing.promotion().getName());
+        order.setPromotionDiscount(pricing.promotionDiscount());
+        order.setCouponCode(pricing.coupon() == null ? null : pricing.coupon().getCode());
+        order.setCouponDiscount(pricing.couponDiscount());
+        order.setShippingFee(pricing.shippingFee());
+        order.setTotalAmount(pricing.finalTotal()); // 實付金額 (綠界付款金額也取這個)
         order.setOrderNumber(orderNumber);
         Order saved = orderRepository.save(order);
 
@@ -131,8 +168,9 @@ public class OrderServiceImpl implements OrderService {
         notificationPublisher.publish(OrderNotificationType.CREATED, saved);
 
         // 不記收件人個資，只記使用者 id 與訂單摘要
-        log.info("Order {} created by user {}: {} items, total {}, {} / {}",
+        log.info("Order {} created by user {}: {} items, subtotal {}, discounts {}+{}, total {}, {} / {}",
                 saved.getOrderNumber(), user.getUserId(), saved.getItems().size(), total,
+                saved.getPromotionDiscount(), saved.getCouponDiscount(), saved.getTotalAmount(),
                 saved.getDeliveryMethod(), saved.getPaymentMethod());
         return orderMapper.toDto(saved);
     }

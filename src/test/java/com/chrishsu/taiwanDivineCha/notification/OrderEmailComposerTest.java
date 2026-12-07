@@ -103,4 +103,24 @@ class OrderEmailComposerTest {
         assertThat(created).doesNotContain("<script>", "<b>收件人</b>", "<img").contains("&lt;script&gt;");
         assertThat(cancelled).doesNotContain("<a href=\"http://evil\">").contains("&lt;a href=");
     }
+
+    /** 有促銷 / 優惠碼時列出金額明細；總金額是折扣後的實付金額。 */
+    @Test
+    void discountBreakdownIsListedAboveTheTotal() {
+        OrderMailSnapshot base = home(DEADLINE, null, null, false);
+        OrderMailSnapshot discounted = new OrderMailSnapshot(base.orderNumber(), base.toEmail(), base.customerName(),
+                base.createdDate(), base.deliveryMethod(), base.paymentMethod(), base.recipientName(),
+                base.recipientPhone(), base.deliveryAddress(), null, null, null, base.atmAccountLast5(), 2101,
+                base.paymentDeadline(), null, null, false, base.items(),
+                new OrderMailSnapshot.Pricing(2401, "品茗<三件組>", 200, "TEA100", 100, 0));
+        String html = composer.compose(OrderNotificationType.CREATED, discounted).html();
+        assertThat(html)
+                .contains("商品小計：NT$ 2,401")
+                .contains("優惠「品茗&lt;三件組&gt;」：-NT$ 200") // 名稱由後台輸入：跳脫
+                .contains("優惠碼 TEA100：-NT$ 100")
+                .contains("運費：免運")
+                .contains("總金額：NT$ 2,101");
+        // 沒有折扣的訂單維持原樣
+        assertThat(composer.compose(OrderNotificationType.CREATED, base).html()).doesNotContain("商品小計");
+    }
 }

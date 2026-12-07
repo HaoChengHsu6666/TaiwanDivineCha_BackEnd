@@ -59,4 +59,8 @@ public class CreateOrderRequest {
     /** ATM 轉帳必填：轉出帳號後五碼，供對帳。 */
     @Pattern(regexp = "^\\d{5}$", message = "轉出帳號後五碼需為 5 位數字。")
     private String atmAccountLast5;
+
+    /** 優惠碼 (可省略；不分大小寫)。不能使用時下單失敗並回傳原因，不會默默忽略。 */
+    @Size(max = 32, message = "優惠碼最多 32 個字元。")
+    private String couponCode;
 }

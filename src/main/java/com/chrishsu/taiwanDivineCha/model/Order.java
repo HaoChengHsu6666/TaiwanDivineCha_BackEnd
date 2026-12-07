@@ -92,6 +92,29 @@ public class Order {
     @Column(name = "total_amount", nullable = false)
     private Integer totalAmount;
 
+    // ---- 金額明細快照 (V6)：totalAmount = subtotalAmount - promotionDiscount - couponDiscount + shippingFee ----
+
+    /** 商品小計 (折扣前)。 */
+    @Column(name = "subtotal_amount", nullable = false)
+    private Integer subtotalAmount;
+
+    /** 套用的自動促銷名稱 (下單當時)；沒有為 null。 */
+    @Column(name = "promotion_name", length = 100)
+    private String promotionName;
+
+    @Column(name = "promotion_discount", nullable = false)
+    private Integer promotionDiscount = 0;
+
+    /** 使用的優惠碼 (大寫)；取消訂單時歸還使用次數。 */
+    @Column(name = "coupon_code", length = 32)
+    private String couponCode;
+
+    @Column(name = "coupon_discount", nullable = false)
+    private Integer couponDiscount = 0;
+
+    @Column(name = "shipping_fee", nullable = false)
+    private Integer shippingFee = 0;
+
     /** 物流單號 (出貨時由後台填寫)。 */
     @Column(name = "tracking_number", length = 50)
     private String trackingNumber;
@@ -142,6 +165,9 @@ public class Order {
     protected void onCreate() {
         this.createdDate = LocalDateTime.now();
         this.lastModifiedDate = LocalDateTime.now();
+        if (this.subtotalAmount == null) {
+            this.subtotalAmount = this.totalAmount; // 沒有折扣明細 (例如測試直接建立的訂單)
+        }
     }
 
     @PreUpdate

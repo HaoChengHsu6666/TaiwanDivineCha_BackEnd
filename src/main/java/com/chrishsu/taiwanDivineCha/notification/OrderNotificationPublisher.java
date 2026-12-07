@@ -49,6 +49,14 @@ public class OrderNotificationPublisher {
                 order.getItems().stream()
                         .map(item -> new OrderMailSnapshot.Item(item.getProductName(), OrderMapper.variantLabel(item),
                                 item.getUnitPrice(), item.getQuantity(), item.getSubtotal()))
-                        .toList());
+                        .toList(),
+                new OrderMailSnapshot.Pricing(
+                        order.getSubtotalAmount() != null ? order.getSubtotalAmount() : order.getTotalAmount(),
+                        order.getPromotionName(), zeroIfNull(order.getPromotionDiscount()), order.getCouponCode(),
+                        zeroIfNull(order.getCouponDiscount()), zeroIfNull(order.getShippingFee())));
+    }
+
+    private static int zeroIfNull(Integer value) {
+        return value == null ? 0 : value;
     }
 }

@@ -23,6 +23,10 @@ public interface ProductVariantRepository extends JpaRepository<ProductVariant, 
     @EntityGraph(attributePaths = "product")
     Optional<ProductVariant> findWithProductById(Long id);
 
+    /** 訪客購物車預覽 / 合併：一次載入多個規格 (含商品)。 */
+    @EntityGraph(attributePaths = "product")
+    List<ProductVariant> findWithProductByIdIn(java.util.Collection<Long> ids);
+
     List<ProductVariant> findByProductIdOrderBySortOrderAscIdAsc(String productId);
 
     boolean existsBySku(String sku);

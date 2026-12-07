@@ -250,4 +250,32 @@ class FlywayMigrationTest {
         assertThat(jdbc.queryForMap("SELECT roast_level, flavor_tags, hot_water_temp_c, cold_steep_hours FROM products "
                 + "WHERE id = 'gift-box'")).allSatisfy((column, value) -> assertThat(value).as(column).isNull());
     }
+
+    /** V6：既有訂單沒有折扣，subtotal_amount 回填為 total_amount；折扣欄位為 0；優惠碼大小寫唯一由程式正規化。 */
+    @Test
+    void v6BackfillsTheSubtotalOfExistingOrders() {
+        flyway("5").migrate();
+        jdbc.update("INSERT INTO users (user_id, email, is_email_verified, is_profile_completed, role, create_date, last_modified_date) "
+                + "VALUES (1, 'm@example.com', 1, 0, 'USER', " + NOW + ", " + NOW + ")");
+        jdbc.update("INSERT INTO orders (order_id, order_number, user_id, total_amount, status, delivery_method, payment_method, "
+                + "recipient_name, recipient_email, recipient_phone, created_date, last_modified_date) VALUES (1, '20261201000001', 1, 1250, "
+                + "'COMPLETED', 'HOME_DELIVERY', 'ATM_TRANSFER', '王', 'r@example.com', '0912345678', " + NOW + ", " + NOW + ")");
+
+        flyway("latest").migrate();
+
+        assertThat(jdbc.queryForMap("SELECT subtotal_amount, promotion_discount, coupon_discount, shipping_fee, coupon_code, "
+                + "promotion_name FROM orders WHERE order_id = 1"))
+                .containsEntry("SUBTOTAL_AMOUNT", 1250).containsEntry("PROMOTION_DISCOUNT", 0)
+                .containsEntry("COUPON_DISCOUNT", 0).containsEntry("SHIPPING_FEE", 0)
+                .containsEntry("COUPON_CODE", null).containsEntry("PROMOTION_NAME", null);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM promotions", Integer.class)).as("seeded by PromotionSeeder, not SQL").isZero();
+        jdbc.update("INSERT INTO coupons (code, discount_type, discount_value, created_date, last_modified_date) "
+                + "VALUES ('TEA100', 'FIXED_AMOUNT', 100, " + NOW + ", " + NOW + ")");
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO coupons (code, discount_type, discount_value, created_date, last_modified_date) "
+                + "VALUES ('TEA100', 'FIXED_AMOUNT', 50, " + NOW + ", " + NOW + ")")).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("UPDATE coupons SET used_count = -1 WHERE code = 'TEA100'"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO coupons (code, discount_type, discount_value, created_date, last_modified_date) "
+                + "VALUES ('HALF', 'PERCENTAGE', 150, " + NOW + ", " + NOW + ")")).isInstanceOf(DataIntegrityViolationException.class);
+    }
 }

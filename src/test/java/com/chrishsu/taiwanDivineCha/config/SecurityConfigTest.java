@@ -152,6 +152,17 @@ class SecurityConfigTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    /** 購物車預覽公開 (訪客購物車也要看到優惠)；合併與其他購物車 API 仍需登入。 */
+    @Test
+    void cartPreviewIsPublicButMergeIsNot() throws Exception {
+        mockMvc.perform(post("/api/cart/preview").contentType(MediaType.APPLICATION_JSON).content("{\"items\":[]}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/cart/merge").contentType(MediaType.APPLICATION_JSON).content("{\"items\":[]}"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/cart/items").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized());
+    }
+
     @Test
     void securityRejectionsAreProblemDetails() throws Exception {
         mockMvc.perform(get("/api/cart"))

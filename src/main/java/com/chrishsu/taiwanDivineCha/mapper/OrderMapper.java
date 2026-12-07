@@ -35,6 +35,12 @@ public class OrderMapper {
         dto.setNotes(order.getNotes());
         dto.setAtmAccountLast5(order.getAtmAccountLast5());
         dto.setTotalAmount(order.getTotalAmount());
+        dto.setSubtotalAmount(order.getSubtotalAmount());
+        dto.setPromotionName(order.getPromotionName());
+        dto.setPromotionDiscount(order.getPromotionDiscount());
+        dto.setCouponCode(order.getCouponCode());
+        dto.setCouponDiscount(order.getCouponDiscount());
+        dto.setShippingFee(order.getShippingFee());
         dto.setTrackingNumber(order.getTrackingNumber());
         dto.setCancelReason(order.getCancelReason());
         dto.setCustomerCancellable(OrderTransitions.customerCanCancel(order.getStatus()));
