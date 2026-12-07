@@ -27,6 +27,10 @@ public class ProductDto {
     private List<ProductVariantDto> variants;
     private List<String> features;
     private String origin;
+    /** 焙火、發酵、咖啡因、風味標籤；沒有茶品資料時為 null。 */
+    private TeaProfileDto teaProfile;
+    /** 熱泡 / 冷泡建議；兩者都沒有時為 null。 */
+    private BrewGuideDto brewGuide;
     private Boolean active;
     private LocalDateTime lastModifiedDate;
 }

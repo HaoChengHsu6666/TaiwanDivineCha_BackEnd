@@ -67,6 +67,13 @@ public class AdminProductController {
         return adminProductService.update(id, request);
     }
 
+    /** 茶品屬性與沖泡建議：整組取代，null 代表清除 (商品本身的 PUT 不會動到這些資料)。 */
+    @PutMapping("/{id}/tea-profile")
+    public ProductDto updateTeaProfile(@PathVariable String id,
+                                       @Valid @RequestBody com.chrishsu.taiwanDivineCha.dto.admin.TeaProfileRequest request) {
+        return adminProductService.updateTeaProfile(id, request);
+    }
+
     /** 為商品新增規格 (料號重複 → 409)；期初庫存記入庫存帳。 */
     @PostMapping("/{id}/variants")
     public ResponseEntity<ProductVariantDto> addVariant(@AuthenticationPrincipal User admin, @PathVariable String id,

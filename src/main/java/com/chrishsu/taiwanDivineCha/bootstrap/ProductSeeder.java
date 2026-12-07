@@ -1,5 +1,9 @@
 package com.chrishsu.taiwanDivineCha.bootstrap;
 
+import com.chrishsu.taiwanDivineCha.dto.BrewGuideDto;
+import com.chrishsu.taiwanDivineCha.dto.TeaProfileDto;
+import com.chrishsu.taiwanDivineCha.mapper.ProductMapper;
+
 import com.chrishsu.taiwanDivineCha.constant.ProductCategory;
 import com.chrishsu.taiwanDivineCha.constant.VariantType;
 import com.chrishsu.taiwanDivineCha.model.Product;
@@ -98,7 +102,8 @@ public class ProductSeeder implements ApplicationRunner {
 
   record SeedProduct(String id, String name, ProductCategory category, String imageUrl,
                      List<String> detailImages, String description, List<String> features, String origin,
-                     LocalDateTime createdDate, List<SeedVariant> variants) {
+                     LocalDateTime createdDate, List<SeedVariant> variants,
+                     TeaProfileDto teaProfile, BrewGuideDto brewGuide) {
 
     Product toEntity() {
       Product product = new Product();
@@ -111,6 +116,7 @@ public class ProductSeeder implements ApplicationRunner {
       product.setFeatures(features == null ? List.of() : features);
       product.setOrigin(origin);
       product.setActive(true);
+      ProductMapper.applyTeaProfile(teaProfile, brewGuide, product); // 與 V5__tea_profiles.sql 的資料一致
       // 固定的建立時間 (依序遞增)，讓前台維持原本的排列順序
       product.setCreatedDate(createdDate);
       int order = 1;

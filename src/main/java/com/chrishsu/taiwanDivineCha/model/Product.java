@@ -49,6 +49,18 @@ public class Product {
   @Column(name = "origin") // 產地 (可選，允許為 NULL)
   private String origin;
 
+  /** 茶品屬性：焙火、發酵、咖啡因、風味標籤 (V5)。沒有資料時為 null。 */
+  @Embedded
+  private TeaProfile teaProfile;
+
+  /** 熱泡建議 (V5)。沒有資料時為 null。 */
+  @Embedded
+  private HotBrewGuide hotBrew;
+
+  /** 冷泡建議 (V5)。沒有資料時為 null。 */
+  @Embedded
+  private ColdBrewGuide coldBrew;
+
   /**
    * 是否上架。下架 (false) 的商品不會出現在前台、不能加入購物車或結帳，但保留資料
    * (購物車項目以外鍵參照商品，不能直接刪除；歷史訂單則有自己的快照)。

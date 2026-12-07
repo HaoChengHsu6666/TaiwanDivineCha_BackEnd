@@ -1,5 +1,7 @@
 package com.chrishsu.taiwanDivineCha.service.impl;
 
+import com.chrishsu.taiwanDivineCha.dto.admin.TeaProfileRequest;
+
 import com.chrishsu.taiwanDivineCha.constant.ProductCategory;
 import com.chrishsu.taiwanDivineCha.dto.PageResponse;
 import com.chrishsu.taiwanDivineCha.dto.ProductDto;
@@ -102,6 +104,7 @@ public class AdminProductServiceImpl implements AdminProductService {
         Product product = new Product();
         product.setId(id);
         productMapper.applyRequest(request, product);
+        ProductMapper.applyTeaProfile(request.getTeaProfile(), request.getBrewGuide(), product);
         product.setActive(request.getActive() == null || request.getActive());
         int order = 1;
         for (AdminVariantRequest variantRequest : request.getVariants()) {
@@ -125,6 +128,16 @@ public class AdminProductServiceImpl implements AdminProductService {
             product.setActive(request.getActive());
         }
         log.info("Product {} updated", id);
+        return productMapper.toAdminDto(productRepository.save(product));
+    }
+
+    @Override
+    @Transactional
+    public ProductDto updateTeaProfile(String id, TeaProfileRequest request) {
+        Product product = find(id);
+        ProductMapper.applyTeaProfile(request.getTeaProfile(), request.getBrewGuide(), product);
+        log.info("Product {} tea profile {}", id,
+                request.getTeaProfile() == null && request.getBrewGuide() == null ? "cleared" : "updated");
         return productMapper.toAdminDto(productRepository.save(product));
     }
 

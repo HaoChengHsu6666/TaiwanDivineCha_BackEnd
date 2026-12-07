@@ -87,7 +87,16 @@ class ProductSeederTest {
                 .andExpect(jsonPath("$[*].id", contains(SEED_IDS.toArray())))
                 .andExpect(jsonPath("$[0].minPrice").value(200))
                 .andExpect(jsonPath("$[0].totalStock").value(100))
-                .andExpect(jsonPath("$[0].variants[*].label", contains("150g (四兩)", "300g (半斤)", "600g (一斤)")));
+                .andExpect(jsonPath("$[0].variants[*].label", contains("150g (四兩)", "300g (半斤)", "600g (一斤)")))
+                // 茶品屬性與沖泡建議 (與 V5__tea_profiles.sql 一致)
+                .andExpect(jsonPath("$[0].teaProfile.oxidationLevel").value("UNFERMENTED"))
+                .andExpect(jsonPath("$[0].teaProfile.flavorTags", contains("FRESH_GRASS", "NUTTY", "FLORAL")))
+                .andExpect(jsonPath("$[0].brewGuide.hot.waterTempC").value(80))
+                .andExpect(jsonPath("$[0].brewGuide.hot.infusionSeconds", contains(60, 45, 75)))
+                .andExpect(jsonPath("$[0].brewGuide.cold.steepHours").value(6))
+                .andExpect(jsonPath("$[*].teaProfile.roastLevel", org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.notNullValue())))
+                .andExpect(jsonPath("$[*].brewGuide.hot.waterTempC", org.hamcrest.Matchers.hasSize(8)))
+                .andExpect(jsonPath("$[*].brewGuide.cold.teaGrams", org.hamcrest.Matchers.hasSize(8)));
     }
 
     @Test
@@ -125,6 +134,15 @@ class ProductSeederTest {
         List<String> skus = seeds.stream().flatMap(p -> p.variants().stream()).map(ProductSeeder.SeedVariant::sku).toList();
         assertThat(skus).hasSize(24).doesNotHaveDuplicates()
                 .allMatch(sku -> sku.matches(AdminVariantRequest.SKU_REGEX) || sku.length() <= 150);
+        // 每款茶都有完整、符合後台驗證規則的茶品屬性與熱泡 / 冷泡建議
+        jakarta.validation.Validator validator = jakarta.validation.Validation.buildDefaultValidatorFactory().getValidator();
+        assertThat(seeds).allSatisfy(p -> {
+            assertThat(p.teaProfile()).as(p.id()).isNotNull();
+            assertThat(p.brewGuide().getHot()).as(p.id()).isNotNull();
+            assertThat(p.brewGuide().getCold()).as(p.id()).isNotNull();
+            assertThat(validator.validate(p.teaProfile())).as(p.id()).isEmpty();
+            assertThat(validator.validate(p.brewGuide())).as(p.id()).isEmpty();
+        });
         assertThat(seeds).allSatisfy(p -> {
             assertThat(p.variants()).hasSize(3);
             assertThat(p.variants()).allMatch(v -> v.price() > 0 && v.stock() >= 0);

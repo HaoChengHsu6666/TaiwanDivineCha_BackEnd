@@ -38,7 +38,34 @@
         "price": 800,
         "stock": 100
       }
-    ]
+    ],
+    "teaProfile": {
+      "roastLevel": "NONE",
+      "oxidationLevel": "UNFERMENTED",
+      "caffeineLevel": "MEDIUM",
+      "flavorTags": [
+        "FRESH_GRASS",
+        "NUTTY",
+        "FLORAL"
+      ]
+    },
+    "brewGuide": {
+      "hot": {
+        "waterTempC": 80,
+        "teaGrams": 3,
+        "waterMl": 150,
+        "infusionSeconds": [
+          60,
+          45,
+          75
+        ]
+      },
+      "cold": {
+        "teaGrams": 10,
+        "waterMl": 1000,
+        "steepHours": 6
+      }
+    }
   },
   {
     "id": "shanlinxi-qing",
@@ -79,7 +106,33 @@
         "price": 1200,
         "stock": 100
       }
-    ]
+    ],
+    "teaProfile": {
+      "roastLevel": "NONE",
+      "oxidationLevel": "LIGHT",
+      "caffeineLevel": "MEDIUM",
+      "flavorTags": [
+        "FLORAL",
+        "FRUITY"
+      ]
+    },
+    "brewGuide": {
+      "hot": {
+        "waterTempC": 95,
+        "teaGrams": 5,
+        "waterMl": 150,
+        "infusionSeconds": [
+          50,
+          30,
+          45
+        ]
+      },
+      "cold": {
+        "teaGrams": 12,
+        "waterMl": 1000,
+        "steepHours": 8
+      }
+    }
   },
   {
     "id": "dongding-oolong",
@@ -120,7 +173,34 @@
         "price": 950,
         "stock": 100
       }
-    ]
+    ],
+    "teaProfile": {
+      "roastLevel": "MEDIUM",
+      "oxidationLevel": "MEDIUM",
+      "caffeineLevel": "MEDIUM",
+      "flavorTags": [
+        "ROASTED",
+        "NUTTY",
+        "FRUITY"
+      ]
+    },
+    "brewGuide": {
+      "hot": {
+        "waterTempC": 95,
+        "teaGrams": 5,
+        "waterMl": 150,
+        "infusionSeconds": [
+          60,
+          40,
+          50
+        ]
+      },
+      "cold": {
+        "teaGrams": 12,
+        "waterMl": 1000,
+        "steepHours": 8
+      }
+    }
   },
   {
     "id": "beipu-oriental-beauty",
@@ -161,7 +241,34 @@
         "price": 1500,
         "stock": 100
       }
-    ]
+    ],
+    "teaProfile": {
+      "roastLevel": "NONE",
+      "oxidationLevel": "HEAVY",
+      "caffeineLevel": "MEDIUM",
+      "flavorTags": [
+        "HONEY",
+        "FRUITY",
+        "FLORAL"
+      ]
+    },
+    "brewGuide": {
+      "hot": {
+        "waterTempC": 85,
+        "teaGrams": 3,
+        "waterMl": 150,
+        "infusionSeconds": [
+          50,
+          40,
+          60
+        ]
+      },
+      "cold": {
+        "teaGrams": 10,
+        "waterMl": 1000,
+        "steepHours": 6
+      }
+    }
   },
   {
     "id": "sun-moon-lake-ruby",
@@ -202,7 +309,33 @@
         "price": 700,
         "stock": 100
       }
-    ]
+    ],
+    "teaProfile": {
+      "roastLevel": "NONE",
+      "oxidationLevel": "FULL",
+      "caffeineLevel": "HIGH",
+      "flavorTags": [
+        "SPICED",
+        "HONEY"
+      ]
+    },
+    "brewGuide": {
+      "hot": {
+        "waterTempC": 90,
+        "teaGrams": 3,
+        "waterMl": 150,
+        "infusionSeconds": [
+          60,
+          45,
+          75
+        ]
+      },
+      "cold": {
+        "teaGrams": 8,
+        "waterMl": 1000,
+        "steepHours": 6
+      }
+    }
   },
   {
     "id": "Mucha_Tieguanyin",
@@ -243,7 +376,34 @@
         "price": 1000,
         "stock": 100
       }
-    ]
+    ],
+    "teaProfile": {
+      "roastLevel": "HEAVY",
+      "oxidationLevel": "HEAVY",
+      "caffeineLevel": "MEDIUM",
+      "flavorTags": [
+        "ROASTED",
+        "WOODSY",
+        "FRUITY"
+      ]
+    },
+    "brewGuide": {
+      "hot": {
+        "waterTempC": 100,
+        "teaGrams": 5,
+        "waterMl": 150,
+        "infusionSeconds": [
+          60,
+          45,
+          60
+        ]
+      },
+      "cold": {
+        "teaGrams": 12,
+        "waterMl": 1000,
+        "steepHours": 8
+      }
+    }
   },
   {
     "id": "Alishan_Jinxuan_Tea",
@@ -284,7 +444,33 @@
         "price": 900,
         "stock": 100
       }
-    ]
+    ],
+    "teaProfile": {
+      "roastLevel": "NONE",
+      "oxidationLevel": "LIGHT",
+      "caffeineLevel": "MEDIUM",
+      "flavorTags": [
+        "CREAMY",
+        "FLORAL"
+      ]
+    },
+    "brewGuide": {
+      "hot": {
+        "waterTempC": 90,
+        "teaGrams": 5,
+        "waterMl": 150,
+        "infusionSeconds": [
+          50,
+          30,
+          45
+        ]
+      },
+      "cold": {
+        "teaGrams": 12,
+        "waterMl": 1000,
+        "steepHours": 8
+      }
+    }
   },
   {
     "id": "Lishan_Green_Tea",
@@ -325,6 +511,32 @@
         "price": 1300,
         "stock": 100
       }
-    ]
+    ],
+    "teaProfile": {
+      "roastLevel": "NONE",
+      "oxidationLevel": "UNFERMENTED",
+      "caffeineLevel": "MEDIUM",
+      "flavorTags": [
+        "FRESH_GRASS",
+        "FLORAL"
+      ]
+    },
+    "brewGuide": {
+      "hot": {
+        "waterTempC": 85,
+        "teaGrams": 3,
+        "waterMl": 150,
+        "infusionSeconds": [
+          60,
+          45,
+          75
+        ]
+      },
+      "cold": {
+        "teaGrams": 10,
+        "waterMl": 1000,
+        "steepHours": 6
+      }
+    }
   }
 ]

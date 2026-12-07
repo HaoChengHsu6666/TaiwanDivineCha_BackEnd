@@ -193,8 +193,8 @@ class FlywayMigrationTest {
     /** 全新資料庫 (V1→V4) 上 V4 什麼都不做；重複執行也不會出錯。 */
     @Test
     void v4IsANoOpOnACleanSchemaAndSafeToRepeat() throws Exception {
-        flyway("latest").migrate();
-        assertThat(flyway("latest").info().current().getVersion().getVersion()).isEqualTo("4");
+        flyway("4").migrate();
+        assertThat(flyway("4").info().current().getVersion().getVersion()).isEqualTo("4");
         try (java.sql.Connection connection = dataSource.getConnection()) {
             db.migration.V4__cleanup_legacy_columns.cleanUp(connection);
             db.migration.V4__cleanup_legacy_columns.cleanUp(connection);
@@ -202,5 +202,52 @@ class FlywayMigrationTest {
         assertThat(legacyColumnCount()).isZero();
         assertThat(jdbc.queryForObject("SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS "
                 + "WHERE TABLE_NAME = 'ORDER_ITEMS' AND COLUMN_NAME = 'WEIGHT'", String.class)).isEqualTo("YES");
+    }
+
+    /**
+     * V5 為既有的 8 款預設茶品補上茶品屬性與沖泡建議，必須與 seed/products.json (全新資料庫由 ProductSeeder 寫入)
+     * 完全一致；不在清單中的商品維持空白。
+     */
+    @Test
+    void v5FillsTheDefaultTeasExactlyLikeTheSeedFile() throws Exception {
+        flyway("4").migrate();
+        com.fasterxml.jackson.databind.JsonNode seeds = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                new org.springframework.core.io.ClassPathResource("seed/products.json").getInputStream());
+        for (com.fasterxml.jackson.databind.JsonNode seed : seeds) {
+            jdbc.update("INSERT INTO products (id, name, category, image_url, active, created_date, last_modified_date) "
+                    + "VALUES (?, ?, ?, '/x.jpg', 1, " + NOW + ", " + NOW + ")",
+                    seed.get("id").asText(), seed.get("name").asText(), seed.get("category").asText());
+        }
+        jdbc.update("INSERT INTO products (id, name, category, image_url, active, created_date, last_modified_date) "
+                + "VALUES ('gift-box', '禮盒', 'GREEN_TEA', '/g.jpg', 1, " + NOW + ", " + NOW + ")");
+
+        flyway("latest").migrate();
+
+        assertThat(seeds.size()).isEqualTo(8);
+        for (com.fasterxml.jackson.databind.JsonNode seed : seeds) {
+            String id = seed.get("id").asText();
+            Map<String, Object> row = jdbc.queryForMap("SELECT * FROM products WHERE id = ?", id);
+            com.fasterxml.jackson.databind.JsonNode profile = seed.get("teaProfile");
+            com.fasterxml.jackson.databind.JsonNode hot = seed.get("brewGuide").get("hot");
+            com.fasterxml.jackson.databind.JsonNode cold = seed.get("brewGuide").get("cold");
+            List<String> tags = new java.util.ArrayList<>();
+            profile.get("flavorTags").forEach(t -> tags.add(t.asText()));
+            assertThat(row).as(id)
+                    .containsEntry("ROAST_LEVEL", profile.get("roastLevel").asText())
+                    .containsEntry("OXIDATION_LEVEL", profile.get("oxidationLevel").asText())
+                    .containsEntry("CAFFEINE_LEVEL", profile.get("caffeineLevel").asText())
+                    .containsEntry("FLAVOR_TAGS", String.join(",", tags))
+                    .containsEntry("HOT_WATER_TEMP_C", hot.get("waterTempC").asInt())
+                    .containsEntry("HOT_TEA_GRAMS", hot.get("teaGrams").asInt())
+                    .containsEntry("HOT_WATER_ML", hot.get("waterMl").asInt())
+                    .containsEntry("HOT_STEEP1_SECONDS", hot.get("infusionSeconds").get(0).asInt())
+                    .containsEntry("HOT_STEEP2_SECONDS", hot.get("infusionSeconds").get(1).asInt())
+                    .containsEntry("HOT_STEEP3_SECONDS", hot.get("infusionSeconds").get(2).asInt())
+                    .containsEntry("COLD_TEA_GRAMS", cold.get("teaGrams").asInt())
+                    .containsEntry("COLD_WATER_ML", cold.get("waterMl").asInt())
+                    .containsEntry("COLD_STEEP_HOURS", cold.get("steepHours").asInt());
+        }
+        assertThat(jdbc.queryForMap("SELECT roast_level, flavor_tags, hot_water_temp_c, cold_steep_hours FROM products "
+                + "WHERE id = 'gift-box'")).allSatisfy((column, value) -> assertThat(value).as(column).isNull());
     }
 }

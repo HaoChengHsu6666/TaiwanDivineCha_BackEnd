@@ -348,4 +348,92 @@ class AdminProductControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("「既有烏龍（600g (一斤)）」庫存不足，目前剩 10 件。"));
     }
+
+    // ---- 茶品屬性與沖泡建議 (V5) ----
+
+    private static final String TEA_PROFILE = """
+            "teaProfile":{"roastLevel":"LIGHT","oxidationLevel":"LIGHT","caffeineLevel":"MEDIUM",
+                          "flavorTags":["FLORAL","CREAMY","FLORAL"]},
+            "brewGuide":{"hot":{"waterTempC":90,"teaGrams":5,"waterMl":150,"infusionSeconds":[50,30,45]},
+                         "cold":{"teaGrams":12,"waterMl":1000,"steepHours":8}}""";
+
+    @Test
+    void createWithTeaProfileAndBrewGuideIsExposedOnTheStorefront() throws Exception {
+        String body = NEW_PRODUCT.trim();
+        body = body.substring(0, body.length() - 1) + "," + TEA_PROFILE + "}";
+        admin(post("/api/admin/products"), body)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.teaProfile.roastLevel").value("LIGHT"))
+                .andExpect(jsonPath("$.teaProfile.flavorTags.length()").value(2)) // 重複的合併
+                .andExpect(jsonPath("$.brewGuide.hot.infusionSeconds[2]").value(45));
+
+        mockMvc.perform(get("/api/products/" + CREATED))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.teaProfile.oxidationLevel").value("LIGHT"))
+                .andExpect(jsonPath("$.teaProfile.caffeineLevel").value("MEDIUM"))
+                .andExpect(jsonPath("$.teaProfile.flavorTags[0]").value("FLORAL"))
+                .andExpect(jsonPath("$.teaProfile.flavorTags[1]").value("CREAMY"))
+                .andExpect(jsonPath("$.brewGuide.hot.waterTempC").value(90))
+                .andExpect(jsonPath("$.brewGuide.hot.teaGrams").value(5))
+                .andExpect(jsonPath("$.brewGuide.hot.waterMl").value(150))
+                .andExpect(jsonPath("$.brewGuide.cold.steepHours").value(8));
+        // 沒有茶品資料的商品：兩者皆為 null
+        mockMvc.perform(get("/api/products/" + EXISTING))
+                .andExpect(jsonPath("$.teaProfile").doesNotExist())
+                .andExpect(jsonPath("$.brewGuide").doesNotExist());
+    }
+
+    @Test
+    void teaProfileIsReplacedOnlyThroughItsOwnEndpoint() throws Exception {
+        admin(put("/api/admin/products/" + EXISTING + "/tea-profile"), "{" + TEA_PROFILE + "}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.teaProfile.roastLevel").value("LIGHT"))
+                .andExpect(jsonPath("$.brewGuide.cold.teaGrams").value(12));
+
+        // 商品本身的 PUT (舊版後台不會帶茶品資料) 不會清掉它
+        admin(put("/api/admin/products/" + EXISTING), """
+                {"name":"既有烏龍 (改名)","category":"OOLONG_TEA","imageUrl":"/x.jpg","description":"改過的描述"}""")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("既有烏龍 (改名)"))
+                .andExpect(jsonPath("$.teaProfile.roastLevel").value("LIGHT"));
+
+        // 只留熱泡、換掉風味
+        admin(put("/api/admin/products/" + EXISTING + "/tea-profile"), """
+                {"teaProfile":{"roastLevel":"HEAVY","oxidationLevel":"HEAVY","caffeineLevel":"MEDIUM","flavorTags":["ROASTED"]},
+                 "brewGuide":{"hot":{"waterTempC":100,"teaGrams":5,"waterMl":150,"infusionSeconds":[60,45,60]}}}""")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.teaProfile.flavorTags.length()").value(1))
+                .andExpect(jsonPath("$.brewGuide.hot.waterTempC").value(100))
+                .andExpect(jsonPath("$.brewGuide.cold").doesNotExist());
+
+        // 整組清除
+        admin(put("/api/admin/products/" + EXISTING + "/tea-profile"), "{}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.teaProfile").doesNotExist())
+                .andExpect(jsonPath("$.brewGuide").doesNotExist());
+        mockMvc.perform(get("/api/products/" + EXISTING)).andExpect(jsonPath("$.teaProfile").doesNotExist());
+    }
+
+    @Test
+    void teaProfileValidationMessages() throws Exception {
+        String[][] cases = {
+                {"{\"teaProfile\":{\"oxidationLevel\":\"LIGHT\",\"caffeineLevel\":\"LOW\",\"flavorTags\":[\"FLORAL\"]}}", "請選擇焙火程度。"},
+                {"{\"teaProfile\":{\"roastLevel\":\"NONE\",\"oxidationLevel\":\"LIGHT\",\"caffeineLevel\":\"LOW\",\"flavorTags\":[]}}", "風味標籤請選 1–5 個。"},
+                {"{\"brewGuide\":{\"hot\":{\"waterTempC\":120,\"teaGrams\":5,\"waterMl\":150,\"infusionSeconds\":[50,30,45]}}}", "熱泡水溫需介於 60–100°C。"},
+                {"{\"brewGuide\":{\"hot\":{\"waterTempC\":90,\"teaGrams\":5,\"waterMl\":150,\"infusionSeconds\":[50,30]}}}", "請填寫第 1–3 泡的浸泡秒數。"},
+                {"{\"brewGuide\":{\"hot\":{\"waterTempC\":90,\"teaGrams\":5,\"waterMl\":150,\"infusionSeconds\":[50,1,45]}}}", "每泡浸泡時間需介於 5–600 秒。"},
+                {"{\"brewGuide\":{\"cold\":{\"teaGrams\":12,\"waterMl\":1000,\"steepHours\":48}}}", "冷泡時間需介於 1–24 小時。"},
+        };
+        for (String[] c : cases) {
+            admin(put("/api/admin/products/" + EXISTING + "/tea-profile"), c[0])
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(c[1]));
+        }
+        admin(put("/api/admin/products/" + EXISTING + "/tea-profile"),
+                "{\"teaProfile\":{\"roastLevel\":\"BURNT\",\"oxidationLevel\":\"LIGHT\",\"caffeineLevel\":\"LOW\",\"flavorTags\":[\"FLORAL\"]}}")
+                .andExpect(status().isBadRequest()); // 不認得的列舉
+        admin(put("/api/admin/products/no-such-tea/tea-profile"), "{}").andExpect(status().isNotFound());
+        mockMvc.perform(authed(put("/api/admin/products/" + EXISTING + "/tea-profile"), buyerToken)
+                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
+    }
 }

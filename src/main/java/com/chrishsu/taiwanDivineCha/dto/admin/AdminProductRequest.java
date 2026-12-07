@@ -54,6 +54,14 @@ public class AdminProductRequest {
     @Size(max = 100, message = "產地最多 100 個字。")
     private String origin;
 
+    /** 茶品屬性：只在新增時使用 (可省略)；之後以 PUT /api/admin/products/{id}/tea-profile 修改。 */
+    @Valid
+    private com.chrishsu.taiwanDivineCha.dto.TeaProfileDto teaProfile;
+
+    /** 沖泡建議：只在新增時使用 (可省略)；之後以 PUT /api/admin/products/{id}/tea-profile 修改。 */
+    @Valid
+    private com.chrishsu.taiwanDivineCha.dto.BrewGuideDto brewGuide;
+
     /** 未填時新增預設上架、修改時維持原狀。 */
     private Boolean active;
 }

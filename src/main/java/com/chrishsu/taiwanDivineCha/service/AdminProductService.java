@@ -28,6 +28,9 @@ public interface AdminProductService {
     /** 只更新商品本身的欄位 (不動代碼與規格)。 */
     ProductDto update(String id, AdminProductRequest request);
 
+    /** 整組取代茶品屬性與沖泡建議 (null = 清除)；不動商品其他欄位。 */
+    ProductDto updateTeaProfile(String id, com.chrishsu.taiwanDivineCha.dto.admin.TeaProfileRequest request);
+
     ProductDto setActive(String id, boolean active);
 
     /** 為商品新增規格；料號重複 → 409。 */
