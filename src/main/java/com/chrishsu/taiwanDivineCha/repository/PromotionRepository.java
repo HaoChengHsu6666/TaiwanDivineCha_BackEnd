@@ -12,4 +12,7 @@ public interface PromotionRepository extends JpaRepository<Promotion, Long> {
      * 結果會被快取，期間由 PricingService 每次依現在時間檢查。
      */
     List<Promotion> findByActiveTrueOrderByPriorityDescIdAsc();
+
+    /** 後台清單：優先序高的在前，同優先序新的在前。 */
+    List<Promotion> findAllByOrderByPriorityDescIdDesc();
 }

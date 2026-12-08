@@ -248,4 +248,16 @@ class SecurityConfigTest {
                         .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "GET"))
                 .andExpect(status().isForbidden());
     }
+
+    /** 後台促銷 / 優惠碼的啟用切換用 PATCH：前後端不同網域時預檢必須允許，且仍需 ADMIN。 */
+    @Test
+    void patchIsAllowedByCorsAndAdminPromotionApisNeedAuth() throws Exception {
+        mockMvc.perform(options("/api/admin/promotions/1/active")
+                        .header(HttpHeaders.ORIGIN, "http://localhost:4200")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "PATCH"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_METHODS, org.hamcrest.Matchers.containsString("PATCH")));
+        mockMvc.perform(get("/api/admin/promotions")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/admin/coupons")).andExpect(status().isUnauthorized());
+    }
 }

@@ -16,6 +16,9 @@ public interface CouponRepository extends JpaRepository<Coupon, Long> {
 
     boolean existsByCode(String code);
 
+    /** 後台清單：新的在前。 */
+    java.util.List<Coupon> findAllByOrderByIdDesc();
+
     /**
      * 下單時使用一次：條件式 UPDATE，只有仍啟用、未達使用上限時才會成功 (同時搶最後一次只有一筆成功)。
      * 在建立訂單的交易中執行：訂單回滾時次數一併還原。
