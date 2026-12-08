@@ -170,8 +170,8 @@ public class CartServiceImpl implements CartService {
         dto.setTotalQuantity(lines.stream().mapToInt(PricingLine::quantity).sum());
         dto.setItemsSubtotal(pricing.itemsSubtotal());
         if (pricing.promotion() != null) {
-            dto.setPromotion(new CartPreviewDto.AppliedPromotion(pricing.promotion().getId(),
-                    pricing.promotion().getName(), pricing.promotion().getDescription()));
+            dto.setPromotion(new CartPreviewDto.AppliedPromotion(pricing.promotion().id(),
+                    pricing.promotion().name(), pricing.promotion().description()));
         }
         dto.setPromotionDiscount(pricing.promotionDiscount());
         dto.setPromotionHint(pricing.promotionHint());

@@ -30,6 +30,7 @@ public class InventoryService {
 
     private final ProductVariantRepository variantRepository;
     private final InventoryMovementRepository movementRepository;
+    private final com.chrishsu.taiwanDivineCha.cache.TransactionalCaches caches;
 
     /**
      * 下單扣庫存。庫存不足 → 409 (呼叫端的交易會整筆回滾，之前扣過的規格也會還原)。
@@ -91,6 +92,8 @@ public class InventoryService {
         movement.setActorUserId(actorUserId);
         movement.setNote(note);
         movementRepository.save(movement);
+        // 庫存用批次 UPDATE (不觸發實體監聽)：在這裡清除前台商品目錄快取 (交易提交後；回滾則不清)
+        caches.invalidateAfterCommit(com.chrishsu.taiwanDivineCha.cache.CacheNames.PRODUCTS);
         log.debug("Variant {} stock {}{} -> {} ({}{})", variantId, delta > 0 ? "+" : "", delta, stockAfter, reason,
                 orderNumber == null ? "" : " " + orderNumber);
         return stockAfter;

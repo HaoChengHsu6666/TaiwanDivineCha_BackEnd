@@ -1,6 +1,5 @@
 package com.chrishsu.taiwanDivineCha.repository;
 
-import com.chrishsu.taiwanDivineCha.constant.ProductCategory;
 import com.chrishsu.taiwanDivineCha.model.Product;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -8,7 +7,6 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
-import java.util.Optional;
 
 /**
  * 商品主鍵是字串 slug (例如 sanxia-biluochun)。前台只查上架 (active) 的商品；後台用 Specification 篩選全部。
@@ -21,8 +19,4 @@ public interface ProductRepository extends JpaRepository<Product, String>, JpaSp
     @EntityGraph(attributePaths = "variants")
     List<Product> findByActiveTrueOrderByCreatedDateAscIdAsc();
 
-    @EntityGraph(attributePaths = "variants")
-    List<Product> findByActiveTrueAndCategoryOrderByCreatedDateAscIdAsc(ProductCategory category);
-
-    Optional<Product> findByIdAndActiveTrue(String id);
 }

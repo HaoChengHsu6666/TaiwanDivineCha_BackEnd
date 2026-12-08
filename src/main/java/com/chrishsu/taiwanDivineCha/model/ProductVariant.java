@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
 @Setter
 @Entity
 @Table(name = "product_variants")
+@jakarta.persistence.EntityListeners(com.chrishsu.taiwanDivineCha.cache.CacheInvalidatingEntityListener.class) // 寫入後清除快取
 public class ProductVariant {
 
     @Id

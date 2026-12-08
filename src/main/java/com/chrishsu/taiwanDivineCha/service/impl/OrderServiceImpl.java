@@ -145,7 +145,7 @@ public class OrderServiceImpl implements OrderService {
         order.setRecipientPhone(request.getRecipientPhone());
         order.setNotes(trimToNull(request.getNotes()));
         order.setSubtotalAmount(pricing.itemsSubtotal());
-        order.setPromotionName(pricing.promotion() == null ? null : pricing.promotion().getName());
+        order.setPromotionName(pricing.promotion() == null ? null : pricing.promotion().name());
         order.setPromotionDiscount(pricing.promotionDiscount());
         order.setCouponCode(pricing.coupon() == null ? null : pricing.coupon().getCode());
         order.setCouponDiscount(pricing.couponDiscount());

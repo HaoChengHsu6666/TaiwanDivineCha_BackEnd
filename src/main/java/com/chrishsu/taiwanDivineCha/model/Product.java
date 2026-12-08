@@ -17,7 +17,8 @@ import java.util.List; // 用於 detailImages 和 features
 
 @Data
 @Entity
-@Table(name = "products") // 確保表名為 products
+@Table(name = "products")
+@jakarta.persistence.EntityListeners(com.chrishsu.taiwanDivineCha.cache.CacheInvalidatingEntityListener.class) // 寫入後清除快取 // 確保表名為 products
 public class Product {
 
   @Id // 設定為主鍵

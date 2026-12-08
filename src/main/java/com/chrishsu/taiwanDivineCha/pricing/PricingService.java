@@ -3,9 +3,10 @@ package com.chrishsu.taiwanDivineCha.pricing;
 import com.chrishsu.taiwanDivineCha.constant.DiscountType;
 import com.chrishsu.taiwanDivineCha.constant.PromotionRuleType;
 import com.chrishsu.taiwanDivineCha.model.Coupon;
-import com.chrishsu.taiwanDivineCha.model.Promotion;
 import com.chrishsu.taiwanDivineCha.repository.CouponRepository;
 import com.chrishsu.taiwanDivineCha.repository.PromotionRepository;
+import com.chrishsu.taiwanDivineCha.cache.CacheNames;
+import com.chrishsu.taiwanDivineCha.cache.TransactionalCaches;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +38,7 @@ public class PricingService {
 
     private final PromotionRepository promotionRepository;
     private final CouponRepository couponRepository;
+    private final TransactionalCaches caches;
 
     @Transactional(readOnly = true)
     public PricingResult price(List<PricingLine> lines, String couponCode) {
@@ -46,16 +48,19 @@ public class PricingService {
                 .toList();
         int subtotal = purchasable.stream().mapToInt(PricingLine::subtotal).sum();
 
-        Promotion promotion = null;
+        PromotionRule promotion = null;
         int promotionDiscount = 0;
         String hint = null;
-        for (Promotion candidate : promotionRepository.findActive(now)) {
+        for (PromotionRule candidate : enabledPromotions()) {
+            if (!candidate.runningAt(now)) {
+                continue;
+            }
             Scope scope = Scope.of(candidate, purchasable);
             if (qualifies(candidate, scope)) {
-                int discount = discount(candidate.getDiscountType(), candidate.getDiscountValue(),
-                        candidate.getMaxDiscountAmount(), scope.amount());
+                int discount = discount(candidate.discountType(), candidate.discountValue(),
+                        candidate.maxDiscountAmount(), scope.amount());
                 // 依優先序排序：第一個符合的優先序最高；同優先序取折扣較大者
-                if (promotion == null || (candidate.getPriority().equals(promotion.getPriority())
+                if (promotion == null || (candidate.priority() == promotion.priority()
                         && discount > promotionDiscount)) {
                     promotion = candidate;
                     promotionDiscount = discount;
@@ -84,6 +89,15 @@ public class PricingService {
 
         return new PricingResult(subtotal, promotion, promotionDiscount, coupon, couponDiscount, couponError,
                 promotion == null ? hint : null, SHIPPING_FEE, afterPromotion - couponDiscount + SHIPPING_FEE);
+    }
+
+    /**
+     * 啟用中的自動促銷 (快取 CacheNames.ACTIVE_PROMOTIONS；促銷寫入後交易提交即清除，直接改資料庫則最多
+     * app.cache.promotions.ttl 後生效)。期間在呼叫端依現在時間判斷，所以快取不會讓促銷「卡住」在某個時間點。
+     */
+    private List<PromotionRule> enabledPromotions() {
+        return caches.get(CacheNames.ACTIVE_PROMOTIONS, "enabled", () -> List.copyOf(
+                promotionRepository.findByActiveTrueOrderByPriorityDescIdAsc().stream().map(PromotionRule::of).toList()));
     }
 
     /** 優惠碼不能使用的原因；可以使用時為 null。 */
@@ -118,19 +132,19 @@ public class PricingService {
         return (int) Math.max(0, Math.min(amount, base));
     }
 
-    private static boolean qualifies(Promotion promotion, Scope scope) {
-        return promotion.getRuleType() == PromotionRuleType.MIN_QUANTITY
-                ? promotion.getMinQuantity() != null && scope.quantity() >= promotion.getMinQuantity()
-                : promotion.getMinAmount() != null && scope.amount() >= promotion.getMinAmount();
+    private static boolean qualifies(PromotionRule promotion, Scope scope) {
+        return promotion.ruleType() == PromotionRuleType.MIN_QUANTITY
+                ? promotion.minQuantity() != null && scope.quantity() >= promotion.minQuantity()
+                : promotion.minAmount() != null && scope.amount() >= promotion.minAmount();
     }
 
-    private static String shortfallHint(Promotion promotion, Scope scope) {
-        String what = promotion.getVariantType() == null ? "" : promotion.getVariantType().getLabel();
-        if (promotion.getRuleType() == PromotionRuleType.MIN_QUANTITY && promotion.getMinQuantity() != null) {
-            return "再買 " + (promotion.getMinQuantity() - scope.quantity()) + " 件" + what + "即可享「" + promotion.getName() + "」";
+    private static String shortfallHint(PromotionRule promotion, Scope scope) {
+        String what = promotion.variantType() == null ? "" : promotion.variantType().getLabel();
+        if (promotion.ruleType() == PromotionRuleType.MIN_QUANTITY && promotion.minQuantity() != null) {
+            return "再買 " + (promotion.minQuantity() - scope.quantity()) + " 件" + what + "即可享「" + promotion.name() + "」";
         }
-        if (promotion.getMinAmount() != null) {
-            return "再買 " + money(promotion.getMinAmount() - scope.amount()) + what + "即可享「" + promotion.getName() + "」";
+        if (promotion.minAmount() != null) {
+            return "再買 " + money(promotion.minAmount() - scope.amount()) + what + "即可享「" + promotion.name() + "」";
         }
         return null;
     }
@@ -141,11 +155,11 @@ public class PricingService {
 
     /** 促銷範圍內 (variant_type) 的件數與金額。 */
     private record Scope(int quantity, int amount) {
-        static Scope of(Promotion promotion, List<PricingLine> lines) {
+        static Scope of(PromotionRule promotion, List<PricingLine> lines) {
             int quantity = 0;
             int amount = 0;
             for (PricingLine line : lines) {
-                if (promotion.getVariantType() == null || promotion.getVariantType() == line.variant().getType()) {
+                if (promotion.variantType() == null || promotion.variantType() == line.variant().getType()) {
                     quantity += line.quantity();
                     amount += line.subtotal();
                 }

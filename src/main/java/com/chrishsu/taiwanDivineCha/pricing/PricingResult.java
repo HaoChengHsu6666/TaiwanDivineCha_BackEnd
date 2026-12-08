@@ -1,7 +1,6 @@
 package com.chrishsu.taiwanDivineCha.pricing;
 
 import com.chrishsu.taiwanDivineCha.model.Coupon;
-import com.chrishsu.taiwanDivineCha.model.Promotion;
 
 /**
  * 計價結果：finalTotal = itemsSubtotal - promotionDiscount - couponDiscount + shippingFee。
@@ -13,7 +12,7 @@ import com.chrishsu.taiwanDivineCha.model.Promotion;
  */
 public record PricingResult(
         int itemsSubtotal,
-        Promotion promotion,
+        PromotionRule promotion,
         int promotionDiscount,
         Coupon coupon,
         int couponDiscount,

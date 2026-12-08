@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 @Data
 @Entity
 @Table(name = "promotions")
+@jakarta.persistence.EntityListeners(com.chrishsu.taiwanDivineCha.cache.CacheInvalidatingEntityListener.class) // 寫入後清除快取
 public class Promotion {
 
     @Id

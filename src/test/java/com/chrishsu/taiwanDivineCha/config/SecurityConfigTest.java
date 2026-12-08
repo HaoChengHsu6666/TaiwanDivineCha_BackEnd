@@ -152,6 +152,16 @@ class SecurityConfigTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    /** Actuator：只有 health 與 info 公開，其他 /actuator/** 需要 ADMIN (而且根本沒有建立)。 */
+    @Test
+    void onlyActuatorHealthAndInfoArePublic() throws Exception {
+        mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
+        mockMvc.perform(get("/actuator/info")).andExpect(status().isOk());
+        mockMvc.perform(get("/actuator/env")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/actuator/metrics")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/actuator")).andExpect(status().isUnauthorized());
+    }
+
     /** 購物車預覽公開 (訪客購物車也要看到優惠)；合併與其他購物車 API 仍需登入。 */
     @Test
     void cartPreviewIsPublicButMergeIsNot() throws Exception {

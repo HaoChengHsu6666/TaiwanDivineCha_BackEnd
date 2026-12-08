@@ -70,6 +70,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()
                         // 健康檢查 (Render / Railway health check)
                         .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
+                        // --- Actuator：只有 health 與 info 公開 (未登入只看得到 {"status":"UP"}，ADMIN 才有細節)；
+                        //     其他端點本來就不建立 (actuator.properties)，這裡再加一道：只有 ADMIN 能碰 ---
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                        .requestMatchers("/actuator", "/actuator/**").hasRole(Role.ADMIN.name())
                         // --- 超商門市查詢 (結帳選門市)：唯讀、公開 ---
                         .requestMatchers(HttpMethod.GET, "/api/stores/**").permitAll()
                         // --- 購物車計價預覽：訪客 (localStorage 購物車) 也能看到伺服器計算的優惠；有 token 時照樣辨識會員 ---
