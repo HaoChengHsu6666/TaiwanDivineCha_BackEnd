@@ -474,11 +474,11 @@
   },
   {
     "id": "Lishan_Green_Tea",
-    "name": "梨山烏龍綠",
-    "category": "GREEN_TEA",
+    "name": "梨山高山青",
+    "category": "CHIN_TEA",
     "imageUrl": "assets/products/Lishan_Green_Tea.jpg",
     "detailImages": [],
-    "description": "梨山烏龍綠，結合了綠茶的鮮爽和烏龍茶的醇厚，口感清雅回甘，帶有高山獨有的冷礦味。",
+    "description": "梨山高山青，選用台中梨山高海拔茶區的青心烏龍，輕發酵、不焙火，茶湯蜜綠清澈，花香清雅，入口甘醇回甘，帶有高山茶獨有的冷礦味。",
     "features": [
       "高山茶",
       "清雅回甘",
@@ -514,28 +514,28 @@
     ],
     "teaProfile": {
       "roastLevel": "NONE",
-      "oxidationLevel": "UNFERMENTED",
+      "oxidationLevel": "LIGHT",
       "caffeineLevel": "MEDIUM",
       "flavorTags": [
-        "FRESH_GRASS",
-        "FLORAL"
+        "FLORAL",
+        "FRUITY"
       ]
     },
     "brewGuide": {
       "hot": {
-        "waterTempC": 85,
-        "teaGrams": 3,
+        "waterTempC": 95,
+        "teaGrams": 5,
         "waterMl": 150,
         "infusionSeconds": [
-          60,
-          45,
-          75
+          50,
+          30,
+          45
         ]
       },
       "cold": {
-        "teaGrams": 10,
+        "teaGrams": 12,
         "waterMl": 1000,
-        "steepHours": 6
+        "steepHours": 8
       }
     }
   }

@@ -205,11 +205,11 @@ class FlywayMigrationTest {
     }
 
     /**
-     * V5 為既有的 8 款預設茶品補上茶品屬性與沖泡建議，必須與 seed/products.json (全新資料庫由 ProductSeeder 寫入)
-     * 完全一致；不在清單中的商品維持空白。
+     * V5 為既有的 8 款預設茶品補上茶品屬性與沖泡建議 (V7 再修正梨山)，跑完所有遷移後必須與 seed/products.json
+     * (全新資料庫由 ProductSeeder 寫入) 完全一致；不在清單中的商品維持空白。
      */
     @Test
-    void v5FillsTheDefaultTeasExactlyLikeTheSeedFile() throws Exception {
+    void migrationsFillTheDefaultTeasExactlyLikeTheSeedFile() throws Exception {
         flyway("4").migrate();
         com.fasterxml.jackson.databind.JsonNode seeds = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
                 new org.springframework.core.io.ClassPathResource("seed/products.json").getInputStream());
@@ -249,6 +249,58 @@ class FlywayMigrationTest {
         }
         assertThat(jdbc.queryForMap("SELECT roast_level, flavor_tags, hot_water_temp_c, cold_steep_hours FROM products "
                 + "WHERE id = 'gift-box'")).allSatisfy((column, value) -> assertThat(value).as(column).isNull());
+    }
+
+    private static final String OLD_LISHAN_DESCRIPTION = "梨山烏龍綠，結合了綠茶的鮮爽和烏龍茶的醇厚，口感清雅回甘，帶有高山獨有的冷礦味。";
+
+    /** V7：一直沒被改過的梨山 (舊名稱、綠茶、V5 的不發酵屬性) 變成與種子檔相同的高山青茶。 */
+    @Test
+    void v7TurnsTheUntouchedLishanSeedRowIntoTheHighMountainOolongOfTheSeedFile() throws Exception {
+        flyway("4").migrate();
+        jdbc.update("INSERT INTO products (id, name, category, image_url, description, active, created_date, last_modified_date) "
+                + "VALUES ('Lishan_Green_Tea', '梨山烏龍綠', 'GREEN_TEA', '/l.jpg', ?, 1, " + NOW + ", " + NOW + ")",
+                OLD_LISHAN_DESCRIPTION);
+
+        flyway("latest").migrate();
+
+        com.fasterxml.jackson.databind.JsonNode seed = null;
+        for (com.fasterxml.jackson.databind.JsonNode node : new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                new org.springframework.core.io.ClassPathResource("seed/products.json").getInputStream())) {
+            if (node.get("id").asText().equals("Lishan_Green_Tea")) {
+                seed = node;
+            }
+        }
+        assertThat(seed).isNotNull();
+        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM products WHERE id = 'Lishan_Green_Tea'");
+        assertThat(row)
+                .containsEntry("NAME", "梨山高山青").containsEntry("NAME", seed.get("name").asText())
+                .containsEntry("CATEGORY", "CHIN_TEA").containsEntry("CATEGORY", seed.get("category").asText())
+                .containsEntry("DESCRIPTION", seed.get("description").asText())
+                .containsEntry("ROAST_LEVEL", "NONE").containsEntry("OXIDATION_LEVEL", "LIGHT")
+                .containsEntry("FLAVOR_TAGS", "FLORAL,FRUITY").containsEntry("HOT_WATER_TEMP_C", 95)
+                .containsEntry("COLD_STEEP_HOURS", 8);
+    }
+
+    /** V7 只改「仍是種子資料」的欄位：管理員改過的名稱與茶品屬性保留，沒改過的分類與描述照樣修正。 */
+    @Test
+    void v7KeepsWhatAnAdminAlreadyChanged() {
+        flyway("6").migrate();
+        jdbc.update("INSERT INTO products (id, name, category, image_url, description, active, created_date, last_modified_date, "
+                + "roast_level, oxidation_level, caffeine_level, flavor_tags, hot_water_temp_c, hot_tea_grams, hot_water_ml, "
+                + "hot_steep1_seconds, hot_steep2_seconds, hot_steep3_seconds, cold_tea_grams, cold_water_ml, cold_steep_hours) "
+                + "VALUES ('Lishan_Green_Tea', '梨山茶王', 'GREEN_TEA', '/l.jpg', ?, 1, " + NOW + ", " + NOW + ", "
+                + "'NONE', 'UNFERMENTED', 'MEDIUM', 'FLORAL,HONEY', 85, 3, 150, 60, 45, 75, 10, 1000, 6)",
+                OLD_LISHAN_DESCRIPTION);
+
+        flyway("latest").migrate();
+
+        assertThat(jdbc.queryForMap("SELECT name, category, description, oxidation_level, flavor_tags, hot_water_temp_c "
+                + "FROM products WHERE id = 'Lishan_Green_Tea'"))
+                .containsEntry("NAME", "梨山茶王")
+                .containsEntry("OXIDATION_LEVEL", "UNFERMENTED").containsEntry("FLAVOR_TAGS", "FLORAL,HONEY")
+                .containsEntry("HOT_WATER_TEMP_C", 85)
+                .containsEntry("CATEGORY", "CHIN_TEA")
+                .hasEntrySatisfying("DESCRIPTION", d -> assertThat(String.valueOf(d)).startsWith("梨山高山青，"));
     }
 
     /** V6：既有訂單沒有折扣，subtotal_amount 回填為 total_amount；折扣欄位為 0；優惠碼大小寫唯一由程式正規化。 */

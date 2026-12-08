@@ -1,0 +1,40 @@
+# 本機開發用的相依服務：MySQL 8 + Redis 7。後端本身在主機上以 `mvn spring-boot:run` 執行。
+#
+#   cp .env.example .env      # 填入 DB_PASSWORD、JWT_SECRET 與 Email 設定
+#   docker compose up -d      # 啟動 MySQL / Redis (資料存在 mysql-data volume)
+#
+# docker compose 讀取同一個 .env：DB_PASSWORD 即 MySQL root 密碼 (後端 DB_USERNAME 預設 root)，
+# 本機 Redis 沒有密碼，.env 的 REDIS_PASSWORD 請留空。已有自己的 MySQL / Redis 時可略過本檔。
+# 測試 (`mvn test`) 不需要這兩個服務：使用 H2 (MODE=MySQL) 跑同一套 Flyway migration。
+name: taiwan-divine-cha
+
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_DATABASE: ${DB_NAME:-taiwan_divine_cha}
+      TZ: Asia/Taipei
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    ports:
+      - "${DB_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  mysql-data:
