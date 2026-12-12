@@ -46,6 +46,6 @@ public class ContactUs {
     @JsonFormat(pattern = "yyyy-MM-dd")
     private Date deliveryDate;
 
-    @Column(name = "remarks")
+    @Column(name = "remarks", length = 2000) // V8：與 ContactUsRequest 的 2000 字上限一致
     private String remarks;
 }
