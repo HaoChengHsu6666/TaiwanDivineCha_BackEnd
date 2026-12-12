@@ -56,6 +56,33 @@ class ContactUsControllerTest {
     }
 
     @Test
+    void companyNameIsOptionalForCustomerQuestions() throws Exception {
+        mockMvc.perform(submit("""
+                        {"inquiryItem":"訂單／退換貨問題","contactPerson":"王小明",
+                         "contactPhone":"0912345678","email":"buyer@example.com","remarks":"想退貨"}
+                        """))
+                .andExpect(status().isCreated());
+
+        assertThat(contactUsRepository.findAll()).singleElement()
+                .satisfies(row -> assertThat(row.getCompanyName()).isNull());
+
+        mockMvc.perform(submit(VALID.replace("測試公司", "  "))).andExpect(status().isCreated());
+        assertThat(contactUsRepository.findAll()).filteredOn(row -> row.getCompanyName() != null).isEmpty();
+    }
+
+    @Test
+    void remarksUpTo2000CharactersAreStored() throws Exception {
+        String longRemarks = "茶".repeat(2000);
+        mockMvc.perform(submit(VALID.replace("請報價", longRemarks)))
+                .andExpect(status().isCreated());
+        assertThat(contactUsRepository.findAll().get(0).getRemarks()).isEqualTo(longRemarks);
+
+        mockMvc.perform(submit(VALID.replace("請報價", longRemarks + "茶")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("備註最多 2000 字"));
+    }
+
+    @Test
     void clientSuppliedIdCannotOverwriteExistingRow() throws Exception {
         ContactUs existing = new ContactUs();
         existing.setInquiryItem("原詢問");

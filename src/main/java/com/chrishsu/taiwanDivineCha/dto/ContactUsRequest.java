@@ -22,7 +22,7 @@ public class ContactUsRequest {
     @Size(max = 255, message = "詢問項目過長")
     private String inquiryItem;
 
-    @NotBlank(message = "請填寫公司名稱")
+    /** 選填：表單也收一般顧客的訂單、退換貨與商品問題，不一定有公司名稱。 */
     @Size(max = 255, message = "公司名稱過長")
     private String companyName;
 

@@ -57,7 +57,7 @@
                         |   - Spring Security + JWT     |
                         |   - Bucket4j rate limiting    |
                         |   - Caffeine caches           |
-                        |   - Flyway V1..V7             |
+                        |   - Flyway V1..V8             |
                         +------+----------+---------+---+
                                |          |         |
                                | JDBC/TLS | TLS     | HTTPS
@@ -112,6 +112,7 @@
 | V5 | 茶品屬性與沖泡建議 |
 | V6 | 促銷、優惠碼與訂單折扣快照 |
 | V7 | 修正預設茶品「梨山高山青」的名稱、分類與茶品屬性 (guarded data migration) |
+| V8 | 聯絡表單備註欄放寬為 2000 字 (與 DTO 上限一致；原本超過 255 字會寫入失敗) |
 
 ### ADR-3：交易安全的快取 — after-commit 清除 + generation guard
 
@@ -204,7 +205,7 @@
 
 ## 測試
 
-`mvn test` 共 **288** 個測試 (JUnit 5、MockMvc、H2 + 同一套 Flyway migration；併發測試使用真實的執行緒與資料庫鎖)。不需要 MySQL；CI 另外提供 Redis service container。
+`mvn test` 共 **290** 個測試 (JUnit 5、MockMvc、H2 + 同一套 Flyway migration；併發測試使用真實的執行緒與資料庫鎖)。不需要 MySQL；CI 另外提供 Redis service container。
 
 | 範圍 | 測試數 | 代表性案例 |
 |---|---:|---|
@@ -215,7 +216,7 @@
 | 計價、促銷、優惠碼 | 20 | 促銷 → 優惠碼的計價順序；6 人同時使用限 2 次的優惠碼；取消歸還使用次數；後台修改促銷下一個請求就生效 |
 | 金流與物流 (綠界) | 18 | 官方 CheckMacValue 範例；回呼冪等；偽造簽章 / 金額不符被拒；取消後才到的付款自動退款；啟用信用卡時檢查公開網址 |
 | 快取與監控 | 14 | after-commit 清除、generation guard、未提交資料不進快取；Actuator 只公開 health / info |
-| 錯誤處理與其他 | 11 | 鎖競爭 → 409 retryable (不是 500)；DB / Redis 斷線 → 503；聯絡表單驗證 |
+| 錯誤處理與其他 | 13 | 鎖競爭 → 409 retryable (不是 500)；DB / Redis 斷線 → 503；聯絡表單驗證 (公司名稱選填、備註 2000 字) |
 | Schema 遷移 | 10 | V2 資料轉換；V4 清理 (含 V2 之前的舊索引、冪等)；種子檔與 V5 + V7 結果一致；V7 不覆蓋後台修改；從兩種舊 schema 啟動並結帳 |
 
 前端另有 `CartStore` 的單元測試 (Karma + headless Chrome，見前端 README)。
@@ -228,7 +229,7 @@
 cp .env.example .env     # 必填：DB_PASSWORD、JWT_SECRET (openssl rand -base64 64)、Email 設定 (見下方)
 docker compose up -d     # MySQL 8 + Redis 7 (讀取同一個 .env：DB_PASSWORD 即 MySQL root 密碼)
 mvn spring-boot:run      # http://localhost:8080；Flyway 建立 schema，空資料庫自動寫入 8 款茶與示範促銷
-mvn test                 # 288 個測試，不需要 MySQL / Redis
+mvn test                 # 290 個測試，不需要 MySQL / Redis
 ```
 
 - **Email**：預設 Gmail SMTP (`GMAIL_USERNAME` + 應用程式密碼，啟動時會測試連線，可設 `MAIL_TEST_CONNECTION=false` 略過)；
